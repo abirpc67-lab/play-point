@@ -20,19 +20,12 @@ async def render_dashboard(target, session_factory, user, lang: str) -> None:
     async with session_factory() as session:
         summary = await wallet_svc.wallet_summary(session, user.id)
         from sqlalchemy import func, select  # noqa: PLC0415
-        from app.models import Order, SupportTicket  # noqa: PLC0415
+        from app.models import Order  # noqa: PLC0415
 
         orders_result = await session.execute(
             select(func.count(Order.id)).where(Order.user_id == user.id)
         )
         orders = int(orders_result.scalar_one())
-        tickets_result = await session.execute(
-            select(func.count(SupportTicket.id)).where(
-                SupportTicket.user_id == user.id,
-                SupportTicket.status == "open",
-            )
-        )
-        tickets = int(tickets_result.scalar_one())
 
     text = (
         f"{t('dashboard_title', lang)}\n\n"
@@ -41,7 +34,6 @@ async def render_dashboard(target, session_factory, user, lang: str) -> None:
             balance=summary["available_str"],
             pending=summary["pending_str"],
             orders=orders,
-            tickets=tickets,
         )
     )
     keyboard = dashboard_keyboard(lang)

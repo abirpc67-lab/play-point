@@ -23,8 +23,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bn": "🏠 PLAY POINT ড্যাশবোর্ড",
     },
     "dashboard_body": {
-        "en": "💰 Balance: {balance} BDT (Pending: {pending} BDT)\n📋 Orders: {orders}  •  🎫 Tickets: {tickets}\n\nPick an option below:",
-        "bn": "💰 ব্যালেন্স: {balance} BDT (Pending: {pending} BDT)\n📋 অর্ডার: {orders}  •  🎫 টিকিট: {tickets}\n\nনিচে থেকে বেছে নিন:",
+        "en": "💰 Balance: {balance} BDT (Pending: {pending} BDT)\n📋 Orders: {orders}\n\nPick an option below:",
+        "bn": "💰 ব্যালেন্স: {balance} BDT (Pending: {pending} BDT)\n📋 অর্ডার: {orders}\n\nনিচে থেকে বেছে নিন:",
     },
     "back": {"en": "⬅️ Back", "bn": "⬅️ ফিরে যান"},
     "home": {"en": "🏠 Home", "bn": "🏠 হোম"},
