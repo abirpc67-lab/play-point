@@ -102,6 +102,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "💰 Estimated payout: {payout} BDT\n(rate: {rate} BDT per unit)\n\nConfirm this sell order?",
         "bn": "💰 আনুমানিক পেমেন্ট: {payout} BDT\n(রেট: {rate} BDT প্রতি ইউনিট)\n\nএই বিক্রির অর্ডারটি নিশ্চিত করবেন?",
     },
+    "sell_estimated_package": {
+        "en": "💰 Estimated payout: {payout} BDT\n\nConfirm this sell order?",
+        "bn": "💰 আনুমানিক পেমেন্ট: {payout} BDT\n\nএই বিক্রির অর্ডারটি নিশ্চিত করবেন?",
+    },
     "duplicate_blocked": {
         "en": "⚠️ You already have a pending order like this. Please wait for the admin or cancel it first.",
         "bn": "⚠️ আপনার এরকম একটি pending অর্ডার ইতিমধ্যে আছে। অ্যাডমিনের অপেক্ষা করুন বা আগেরটি বাতিল করুন।",

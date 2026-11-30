@@ -569,7 +569,7 @@ async def test_point_sell_tap_goes_straight_to_confirm(session, session_factory,
     from tests.conftest import make_user  # noqa: PLC0415
     product = await products_svc.create_product(session, "200 Points", "point_sell")
     await products_svc.set_price(
-        session, product.id, sell_rate="5.00", min_qty="200", max_qty="200",
+        session, product.id, sell_rate="200.00", min_qty="200", max_qty="200",
     )
     cb = FakeCallback(f"sell:prod:{product.id}", user_id=651)
     await sell_h.cb_sell_product(
@@ -578,8 +578,10 @@ async def test_point_sell_tap_goes_straight_to_confirm(session, session_factory,
     text, markup = cb.message.edited[0]
     # No quantity prompt — the package size IS the quantity.
     assert "200 Points" in text
-    assert "Estimated payout: 1,000.00 BDT" in text
+    # sell_rate is the TOTAL package price (200 BDT), not a per-point rate.
+    assert "Estimated payout: 200.00 BDT" in text
     assert "quantity" not in text.lower()
+    assert "per unit" not in text.lower()
     from decimal import Decimal  # noqa: PLC0415
     assert Decimal(fake_state.data["quantity"]) == Decimal("200")
     assert fake_state.state is None  # never entered the quantity state
@@ -590,7 +592,25 @@ async def test_point_sell_tap_goes_straight_to_confirm(session, session_factory,
     )
     confirm_text = cb2.message.edited[0][0]
     assert "Sell order created" in confirm_text
-    assert "Payout: 1,000.00 BDT" in confirm_text
+    assert "Payout: 200.00 BDT" in confirm_text
+
+
+async def test_point_sell_package_payout_is_exact(session, session_factory, fake_state):
+    # 600 Points = 850 BDT total. A per-point rate (850/600 = 1.4166...)
+    # would round to 850.02 — the package total must stay exact.
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    product = await products_svc.create_product(session, "600 Points", "point_sell")
+    await products_svc.set_price(
+        session, product.id, sell_rate="850.00", min_qty="600", max_qty="600",
+    )
+    cb = FakeCallback(f"sell:prod:{product.id}", user_id=654)
+    await sell_h.cb_sell_product(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text = cb.message.edited[0][0]
+    assert "Estimated payout: 850.00 BDT" in text
+    assert "850.02" not in text
 
 
 async def test_point_sell_tap_without_rate_shows_not_configured(session, session_factory, fake_state):

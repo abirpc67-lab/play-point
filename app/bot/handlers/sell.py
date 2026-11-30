@@ -180,13 +180,16 @@ async def cb_sell_product(
         # quantity, so skip the quantity prompt and go to confirm directly.
         # The Custom Amount product has min < max, so it falls through to
         # the quantity prompt below.
+        # NOTE: for point_sell, sell_rate is the TOTAL package price
+        # (owner's price list, e.g. 600 Points = 850 BDT), NOT a per-point
+        # rate — per-point rates would round wrong (850/600 = 1.4166...).
         quantity = price.min_qty
-        payout = quantity * price.sell_rate
+        payout = price.sell_rate
         await state.update_data(quantity=str(quantity), payout=str(payout))
         await answer_or_edit(
             callback,
             f"🪙 {product.name}\n"
-            + t("sell_estimated", lang, payout=money_str(payout), rate=str(price.sell_rate)),
+            + t("sell_estimated_package", lang, payout=money_str(payout)),
             confirm_cancel_keyboard(lang, "sell:confirm"),
         )
         return
