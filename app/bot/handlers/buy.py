@@ -173,9 +173,9 @@ async def buy_reference(message: Message, lang: str, state: FSMContext):
         reference = validate_reference(message.text or "")
     except ValidationError:
         await message.answer(
-            "❌ " + ("Invalid reference. Send the 10-character transaction ID "
+            "❌ " + ("Invalid reference. Send the 8-10 character transaction ID "
                      "from bKash/Nagad (letters + digits)."
-                     if lang == "en" else "ভুল রেফারেন্স। bKash/Nagad-এর ১০ অক্ষরের "
+                     if lang == "en" else "ভুল রেফারেন্স। bKash/Nagad-এর ৮–১০ অক্ষরের "
                      "ট্রানজাকশন আইডি পাঠান (অক্ষর + সংখ্যা)।")
         )
         return

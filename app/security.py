@@ -11,7 +11,7 @@ import re
 import time
 from collections import defaultdict
 
-REFERENCE_RE = re.compile(r"^[A-Za-z0-9]{10}$")
+REFERENCE_RE = re.compile(r"^[A-Za-z0-9]{8,10}$")
 TEXT_MAX = 1000
 
 
@@ -49,11 +49,13 @@ def validate_text(value: str, *, field: str = "text", max_len: int = TEXT_MAX) -
 
 
 def validate_reference(value: str) -> str:
-    """bKash/Nagad transaction ID: exactly 10 letters+digits, with at
-    least one letter and one digit (owner order 30 Nov 20:18 — the old
-    3-64 free-text rule let fake references like 'ASDFJFJFF' through
-    and create orders. The bot still cannot verify a payment actually
-    happened; the admin checks bKash/Nagad before approving."""
+    """bKash/Nagad transaction ID: 8-10 letters+digits, with at least
+    one letter and one digit. bKash uses 10 chars, Nagad uses 8 (owner
+    order 30 Nov 22:12 — the old exactly-10 rule wrongly rejected real
+    Nagad TrxIDs like '76EDB575'. The fake-ref guard stays: a
+    letters-only string like 'ASDFJFJFF' is still rejected. The bot
+    still cannot verify a payment actually happened; the admin checks
+    bKash/Nagad before approving."""
     value = (value or "").strip()
     if (
         not REFERENCE_RE.match(value)
@@ -61,7 +63,7 @@ def validate_reference(value: str) -> str:
         or not any(c.isdigit() for c in value)
     ):
         raise ValidationError(
-            "reference must be a 10-character transaction ID "
+            "reference must be an 8-10 character transaction ID "
             "(letters and digits, at least one of each)"
         )
     return value
