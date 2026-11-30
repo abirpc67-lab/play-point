@@ -739,8 +739,8 @@ async def test_new_sell_order_dms_admin_with_amount_status_and_id(session, sessi
     assert "1,750.00 BDT" in dm_text  # payout
     assert "Status: Pending" in dm_text
     buttons = [b for row in markup.inline_keyboard for b in row]
-    assert any(b.callback_data.startswith("admin:ord:approve:") for b in buttons)
-    assert any(b.callback_data.startswith("admin:ord:reject:") for b in buttons)
+    assert any(b.callback_data and b.callback_data.startswith("admin:ord:approve:") for b in buttons)
+    assert any(b.callback_data and b.callback_data.startswith("admin:ord:reject:") for b in buttons)
     dm = [b for b in buttons if b.url]
     assert dm and dm[0].text == "💬 DM Seller"
     assert dm[0].url == "https://t.me/seller1"
@@ -789,7 +789,7 @@ async def test_new_buy_order_dms_admin_with_amount_status_and_id(session, sessio
     assert "1,000.00 BDT" in dm_text  # total = 2 x 500
     assert "Status: Pending" in dm_text
     buttons = [b for row in markup.inline_keyboard for b in row]
-    assert any(b.callback_data.startswith("admin:ord:approve:") for b in buttons)
+    assert any(b.callback_data and b.callback_data.startswith("admin:ord:approve:") for b in buttons)
     dm = [b for b in buttons if b.url]
     assert dm and dm[0].text == "💬 DM Buyer"
     assert dm[0].url == "https://t.me/buyer1"
