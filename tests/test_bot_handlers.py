@@ -344,15 +344,69 @@ async def test_verify_join_check_failure_alerts(monkeypatch, session, session_fa
         get_settings.cache_clear()
 
 
+async def make_coupon(session, name="$1 Coupon", sell_rate=None):
+    from app.services import products as products_svc  # noqa: PLC0415
+    product = await products_svc.create_product(session, name, "coupon")
+    await products_svc.set_price(session, product.id, sell_rate=sell_rate)
+    return product
+
+
+async def test_coupon_sell_menu_lists_coupons(session, session_factory, fake_state):
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    for name in ("$1 Coupon", "$2 Coupon", "$3 Coupon", "$4 Coupon",
+                 "95% $4 Coupon", "95% $10 Coupon"):
+        await make_coupon(session, name)
+    cb = FakeCallback("menu:coupon_sell", user_id=620)
+    await sell_h.cb_coupon_sell_menu(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text = cb.message.edited[0][0]
+    assert "Choose the coupon" in text
+    keyboard = cb.message.edited[0][1]
+    labels = [b.text for row in keyboard.inline_keyboard for b in row]
+    for name in ("$1 Coupon", "$2 Coupon", "$3 Coupon", "$4 Coupon",
+                 "95% $4 Coupon", "95% $10 Coupon"):
+        assert name in labels
+
+
+async def test_coupon_tap_without_price_shows_not_configured(session, session_factory, fake_state):
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    product = await make_coupon(session, "$1 Coupon", sell_rate=None)
+    cb = FakeCallback(f"sell:prod:{product.id}", user_id=621)
+    await sell_h.cb_sell_product(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text = cb.message.edited[0][0]
+    assert "Not configured yet" in text
+
+
+async def test_coupon_tap_with_price_asks_quantity(session, session_factory, fake_state):
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    product = await make_coupon(session, "$1 Coupon", sell_rate="85.00")
+    cb = FakeCallback(f"sell:prod:{product.id}", user_id=622)
+    await sell_h.cb_sell_product(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text = cb.message.edited[0][0]
+    assert "$1 Coupon" in text
+    assert "quantity" in text.lower()
+    assert fake_state.data["category"] == "coupon"
+
+
 async def test_all_dashboard_buttons_exist():
     from app.bot.keyboards import dashboard_keyboard  # noqa: PLC0415
     kb = dashboard_keyboard("en")
     callbacks = {b.callback_data for row in kb.inline_keyboard for b in row}
-    # Full 14-item menu, restored by owner order (30 Nov 2026, screenshot).
+    # 14-item menu, owner order 30 Nov 13:56: "Buy" only, Payment Methods
+    # removed, Discount Coupon Sell added.
     expected = {
-        "menu:buy", "menu:sell", "menu:quick_sell", "menu:wallet",
-        "menu:paymethods", "menu:orders", "menu:activity", "menu:txhistory",
+        "menu:buy", "menu:sell", "menu:quick_sell", "menu:coupon_sell",
+        "menu:wallet", "menu:orders", "menu:activity", "menu:txhistory",
         "menu:receipts", "menu:cancel", "menu:announcements", "menu:help",
         "menu:language", "menu:profile",
     }
     assert expected == callbacks
+    labels = [b.text for row in kb.inline_keyboard for b in row]
+    assert any(label == "🛒 Buy" for label in labels)
+    assert not any("Payment Methods" in label for label in labels)
+    assert any("Discount Coupon Sell" in label for label in labels)

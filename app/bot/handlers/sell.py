@@ -51,6 +51,29 @@ async def cb_sell_menu(callback: CallbackQuery, lang: str, state: FSMContext):
     )
 
 
+@router.callback_query(F.data == "menu:coupon_sell")
+async def cb_coupon_sell_menu(
+    callback: CallbackQuery, lang: str, session_factory, state: FSMContext,
+):
+    await state.clear()
+    await state.update_data(kind="sell")
+    async with session_factory() as session:
+        result = await session.execute(
+            select(Product)
+            .where(Product.kind == "coupon", Product.is_active.is_(True))
+            .order_by(Product.id)
+        )
+        products = list(result.scalars().all())
+    if not products:
+        await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
+        return
+    await answer_or_edit(
+        callback,
+        "🎫 " + t("choose_coupon", lang),
+        sell_country_keyboard(lang, products, "sell"),
+    )
+
+
 @router.callback_query(F.data == "menu:quick_sell")
 async def cb_quick_sell_menu(callback: CallbackQuery, lang: str, state: FSMContext):
     await state.clear()
@@ -101,6 +124,9 @@ async def cb_sell_product(
     if product is None or price is None or price.sell_rate is None:
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
         return
+    # Category = the product kind, so the confirm step works even when the
+    # user reached this product without going through sell:cat: (coupons).
+    await state.update_data(category=product.kind)
     await state.update_data(
         product_id=str(product.id),
         rate=str(price.sell_rate),
