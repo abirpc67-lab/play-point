@@ -607,6 +607,39 @@ async def test_point_sell_tap_without_rate_shows_not_configured(session, session
     assert "Not configured yet" in cb.message.edited[0][0]
 
 
+async def test_point_sell_custom_amount_full_flow(session, session_factory, fake_state):
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    from tests.conftest import make_user  # noqa: PLC0415
+    product = await products_svc.create_product(session, "✏️ Custom Amount", "point_sell")
+    await products_svc.set_price(
+        session, product.id, sell_rate="2.00", min_qty="1", max_qty="100000",
+    )
+    # Tap Custom Amount -> quantity prompt (not the direct estimate).
+    cb = FakeCallback(f"sell:prod:{product.id}", user_id=653)
+    await sell_h.cb_sell_product(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    prompt = cb.message.edited[0][0]
+    assert "Custom Amount" in prompt
+    assert "quantity" in prompt.lower()
+    assert "Estimated payout" not in prompt
+    # Type a custom amount, e.g. 985 points.
+    msg = FakeMessage(text="985", user_id=653)
+    await sell_h.sell_quantity(msg, lang="en", state=fake_state)
+    estimate = msg.sent[0][0]
+    assert "Estimated payout: 1,970.00 BDT" in estimate  # 985 x 2.00
+    # Confirm -> sell order for 985 points, pending for the admin.
+    user = await make_user(session, telegram_id=653)
+    cb2 = FakeCallback("sell:confirm", user_id=653)
+    await sell_h.cb_sell_confirm(
+        cb2, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    confirm_text = cb2.message.edited[0][0]
+    assert "Sell order created" in confirm_text
+    assert "Payout: 1,970.00 BDT" in confirm_text
+
+
 async def test_all_dashboard_buttons_exist():
     from app.bot.keyboards import dashboard_keyboard  # noqa: PLC0415
     kb = dashboard_keyboard("en")

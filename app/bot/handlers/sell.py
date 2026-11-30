@@ -125,7 +125,7 @@ async def cb_sell_category(
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
         return
     if category == "point_sell":
-        title = "🪙 " + t("choose_package", lang)
+        title = t("choose_package", lang)
     else:
         title = "🎮 " + ("Choose the country:" if lang == "en" else "দেশ বেছে নিন:")
     await answer_or_edit(
@@ -159,9 +159,11 @@ async def cb_sell_product(
         min_qty=str(price.min_qty),
         max_qty=str(price.max_qty),
     )
-    if product.kind == "point_sell":
+    if product.kind == "point_sell" and price.min_qty == price.max_qty:
         # Fixed packages (200/400/... Points) — the package size IS the
         # quantity, so skip the quantity prompt and go to confirm directly.
+        # The Custom Amount product has min < max, so it falls through to
+        # the quantity prompt below.
         quantity = price.min_qty
         payout = quantity * price.sell_rate
         await state.update_data(quantity=str(quantity), payout=str(payout))
