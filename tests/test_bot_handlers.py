@@ -730,6 +730,12 @@ async def test_new_sell_order_dms_admin_with_amount_status_and_id(session, sessi
     )
     confirm_text = cb.message.edited[0][0]
     assert "Sell order created" in confirm_text
+    # The order-created reply has a DM Admin button for the seller.
+    reply_markup = cb.message.edited[0][1]
+    reply_buttons = [b for row in reply_markup.inline_keyboard for b in row]
+    contact = [b for b in reply_buttons if b.url]
+    assert contact and contact[0].url == "https://t.me/abirhasan6738"
+    assert "Contact Admin" in contact[0].text
     assert cb.bot.sent, "admin was not DM'd about the new order"
     chat_id, dm_text, markup = cb.bot.sent[0]
     assert "New sell order" in dm_text
@@ -781,6 +787,12 @@ async def test_new_buy_order_dms_admin_with_amount_status_and_id(session, sessio
     await buy_h.cb_buy_confirm(
         cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
     )
+    # The order-created reply has a DM Admin button for the buyer.
+    reply_markup = cb.message.edited[0][1]
+    reply_buttons = [b for row in reply_markup.inline_keyboard for b in row]
+    contact = [b for b in reply_buttons if b.url]
+    assert contact and contact[0].url == "https://t.me/abirhasan6738"
+    assert "Contact Admin" in contact[0].text
     assert cb.bot.sent, "admin was not DM'd about the new order"
     chat_id, dm_text, markup = cb.bot.sent[0]
     assert "New buy order" in dm_text

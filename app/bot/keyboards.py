@@ -63,6 +63,16 @@ def home_keyboard(lang: str) -> InlineKeyboardMarkup:
     ])
 
 
+def order_created_keyboard(lang: str) -> InlineKeyboardMarkup:
+    """Order-created reply: a DM Admin button (message the admin about this
+    order) above Home. Admin link is the owner's Telegram, same as the
+    Custom Amount flow's Contact Admin button."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=t("contact_admin", lang), url="https://t.me/abirhasan6738")],
+        [InlineKeyboardButton(text=t("home", lang), callback_data="nav:home")],
+    ])
+
+
 def confirm_cancel_keyboard(lang: str, confirm_data: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [

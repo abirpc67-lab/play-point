@@ -20,6 +20,7 @@ from app.bot.keyboards import (
     buy_category_keyboard,
     confirm_cancel_keyboard,
     home_keyboard,
+    order_created_keyboard,
     package_keyboard,
     payment_method_keyboard,
 )
@@ -208,7 +209,7 @@ async def cb_buy_confirm(
     await answer_or_edit(
         callback,
         t("order_created", lang, order_id=order.order_number, amount=money_str(order.total_amount)),
-        home_keyboard(lang),
+        order_created_keyboard(lang),
     )
     # The admin gets a DM for every new order — order ID, buyer, product,
     # quantity, total and status, with Approve/Reject right in the DM.
