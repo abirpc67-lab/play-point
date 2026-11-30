@@ -101,8 +101,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bn": "❌ ভুল পরিমাণ। একটি ধনাত্মক সংখ্যা পাঠান।",
     },
     "enter_payment_ref": {
-        "en": "💳 Pay {amount} BDT via {method} ({account}).\n\nThen send your payment reference / transaction ID here:",
-        "bn": "💳 {method} ({account}) দিয়ে {amount} BDT পাঠান।\n\nতারপর আপনার পেমেন্ট রেফারেন্স / ট্রানজাকশন আইডি এখানে পাঠান:",
+        "en": "💳 Pay {amount} BDT via {method} ({account}).\n\nThen send your 10-character payment transaction ID here:",
+        "bn": "💳 {method} ({account}) দিয়ে {amount} BDT পাঠান।\n\nতারপর আপনার ১০ অক্ষরের পেমেন্ট ট্রানজাকশন আইডি এখানে পাঠান:",
     },
     "order_created": {
         "en": "✅ Order created!\n🆔 Order ID: {order_id}\n💰 Total: {amount} BDT\n📌 Status: Pending\n\nThe admin will verify your payment and update the status.",

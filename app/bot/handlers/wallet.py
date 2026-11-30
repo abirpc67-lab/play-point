@@ -97,8 +97,10 @@ async def deposit_reference(
         reference = validate_reference(message.text or "")
     except ValidationError:
         await message.answer(
-            "❌ " + ("Invalid reference. Send the payment transaction ID."
-                     if lang == "en" else "ভুল রেফারেন্স। পেমেন্টের ট্রানজাকশন আইডি পাঠান।")
+            "❌ " + ("Invalid reference. Send the 10-character transaction ID "
+                     "from bKash/Nagad (letters + digits)."
+                     if lang == "en" else "ভুল রেফারেন্স। bKash/Nagad-এর ১০ অক্ষরের "
+                     "ট্রানজাকশন আইডি পাঠান (অক্ষর + সংখ্যা)।")
         )
         return
     try:

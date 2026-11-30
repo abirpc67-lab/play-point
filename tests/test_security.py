@@ -36,11 +36,24 @@ async def test_invalid_product_kind(session):
 
 
 async def test_reference_validation():
-    assert validate_reference("TXN-123_abc") == "TXN-123_abc"
+    # bKash/Nagad transaction ID: exactly 10 letters+digits, at least one
+    # letter and one digit (owner order 30 Nov 20:18).
+    assert validate_reference("AB12CD34EF") == "AB12CD34EF"
+    assert validate_reference("9jx7k2m4p1") == "9jx7k2m4p1"
     with pytest.raises(ValidationError):
-        validate_reference("x")
+        validate_reference("ASDFJFJFF")  # 9 letters, no digits — the fake ref
     with pytest.raises(ValidationError):
-        validate_reference("bad ref!")
+        validate_reference("TXN-123_abc")  # old free-text format, now too long
+    with pytest.raises(ValidationError):
+        validate_reference("ABCDEFGHIJ")  # 10 letters, no digit
+    with pytest.raises(ValidationError):
+        validate_reference("1234567890")  # 10 digits, no letter
+    with pytest.raises(ValidationError):
+        validate_reference("AB12CD34E")  # 9 characters
+    with pytest.raises(ValidationError):
+        validate_reference("AB12CD34EFG")  # 11 characters
+    with pytest.raises(ValidationError):
+        validate_reference("bad ref!")  # space + punctuation
 
 
 async def test_mask_account():
