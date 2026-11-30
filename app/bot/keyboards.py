@@ -86,6 +86,18 @@ def package_keyboard(lang: str, products: list) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+def join_keyboard(lang: str, groups: list) -> InlineKeyboardMarkup:
+    """Force-join screen — URL buttons to each group + a Verify button."""
+    rows = [
+        [InlineKeyboardButton(text=name, url=url)]
+        for name, url in groups
+    ]
+    rows.append([
+        InlineKeyboardButton(text=t("join_verify", lang), callback_data="join:verify"),
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def buy_category_keyboard(lang: str, categories: list) -> InlineKeyboardMarkup:
     """Buy submenu — owner order (30 Nov): Play Points Accounts + Card Buy."""
     rows = [

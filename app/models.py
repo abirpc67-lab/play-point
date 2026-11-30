@@ -46,6 +46,8 @@ class User(Base, TimestampMixin):
     language: Mapped[str] = mapped_column(String(2), default="en", nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     # active | suspended
+    join_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # True once the user passed the force-join group check.
     referrer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

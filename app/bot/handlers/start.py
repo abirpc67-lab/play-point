@@ -7,6 +7,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from app.bot.handlers.common import answer_or_edit, render_dashboard
+from app.bot.handlers.join import needs_join_verification, show_join_screen
 from app.bot.keyboards import back_home_keyboard, home_keyboard, language_keyboard
 from app.i18n import t
 from app.services import users as users_svc
@@ -20,6 +21,11 @@ async def cmd_start(
     session_factory, state: FSMContext, user_created: bool = False,
 ):
     await state.clear()
+    # Force-join gate: new and returning users must join the groups
+    # and pass Verify before they see the dashboard.
+    if await needs_join_verification(db_user):
+        await show_join_screen(message, lang)
+        return
     # Referral payload: /start ref_<telegram_id>
     referrer_id = None
     if command.args and command.args.startswith("ref_"):
@@ -67,18 +73,27 @@ async def cb_language(
         if user is not None:
             await users_svc.set_language(session, user, lang)
     await callback.answer(t("language_set", lang))
+    if await needs_join_verification(db_user):
+        await show_join_screen(callback, lang)
+        return
     await render_dashboard(callback, session_factory, db_user, lang)
 
 
 @router.callback_query(F.data == "nav:home")
 async def cb_home(callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext):
     await state.clear()
+    if await needs_join_verification(db_user):
+        await show_join_screen(callback, lang)
+        return
     await render_dashboard(callback, session_factory, db_user, lang)
 
 
 @router.callback_query(F.data == "nav:back")
 async def cb_back(callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext):
     await state.clear()
+    if await needs_join_verification(db_user):
+        await show_join_screen(callback, lang)
+        return
     await render_dashboard(callback, session_factory, db_user, lang)
 
 

@@ -32,6 +32,18 @@ LEDGER_TRIGGERS = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _force_join_off(monkeypatch):
+    """Force-join is OFF in tests by default — the real .env sets
+    FORCE_JOIN_CHAT_IDS, which would otherwise gate every /start test.
+    Join tests opt back in with monkeypatch.setenv + cache_clear."""
+    from app.config import get_settings  # noqa: PLC0415
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 @pytest_asyncio.fixture
 async def engine():
     eng = create_async_engine(

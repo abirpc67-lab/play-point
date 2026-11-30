@@ -51,15 +51,29 @@ class FakeMessage:
 
 
 class FakeCallback:
-    def __init__(self, data, user_id=601):
+    def __init__(self, data, user_id=601, bot=None):
         self.data = data
         self.from_user = SimpleNamespace(id=user_id, username="tester", first_name="Tester")
         self.message = FakeMessage(user_id=user_id)
         self.answered: list = []
+        self.bot = bot
 
     async def answer(self, text=None, show_alert=False, **kwargs):
         self.answered.append((text, show_alert, kwargs))
         return None
+
+
+class FakeBot:
+    """Stand-in for aiogram Bot.get_chat_member in join tests."""
+
+    def __init__(self, statuses):
+        self.statuses = statuses  # chat_id -> status string (or Exception)
+
+    async def get_chat_member(self, chat_id, user_id):
+        status = self.statuses.get(chat_id, "left")
+        if isinstance(status, Exception):
+            raise status
+        return SimpleNamespace(status=status)
 
 
 @pytest.fixture
@@ -196,6 +210,138 @@ async def test_dashboard_profile_renders(session, session_factory):
     text = (cb.message.edited[0][0] if cb.message.edited else cb.message.sent[0][0])
     assert "606" in text
     assert "Profile" in text or "prof" in text
+
+
+async def test_start_unverified_user_sees_join_screen(monkeypatch, session, session_factory, fake_state):
+    from app.bot.handlers import join as join_h  # noqa: PLC0415
+    from app.config import get_settings  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    get_settings.cache_clear()
+    try:
+        user, _ = await users_svc.get_or_create_user(session, 609, "joiner", "Joiner")
+        assert user.join_verified is False
+        msg = FakeMessage("/start", user_id=609)
+        cmd = CommandObject(prefix="/", command="start", mention=None, args=None)
+        await start_h.cmd_start(
+            msg, cmd, db_user=user, lang="en",
+            session_factory=session_factory, state=fake_state, user_created=False,
+        )
+        text = msg.sent[0][0]
+        assert "join our groups" in text
+        keyboard = msg.sent[0][1]
+        labels = [b.text for row in keyboard.inline_keyboard for b in row]
+        assert any("Payment Proof" in label for label in labels)
+        assert any("Main & Support Group" in label for label in labels)
+        assert any("Verify" in label for label in labels)
+        urls = [b.url for row in keyboard.inline_keyboard for b in row if b.url]
+        assert "https://t.me/+QcDsvtIQMXxjYWI1" in urls
+        assert "https://t.me/+5ImL-ulVZQFlZGFl" in urls
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_start_verified_user_goes_to_dashboard(monkeypatch, session, session_factory, fake_state):
+    from app.config import get_settings  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    get_settings.cache_clear()
+    try:
+        user, _ = await users_svc.get_or_create_user(session, 610, "verified", "Verified")
+        user.join_verified = True
+        await session.commit()
+        msg = FakeMessage("/start", user_id=610)
+        cmd = CommandObject(prefix="/", command="start", mention=None, args=None)
+        await start_h.cmd_start(
+            msg, cmd, db_user=user, lang="en",
+            session_factory=session_factory, state=fake_state, user_created=False,
+        )
+        text = msg.sent[0][0]
+        assert "PLAY POINT Dashboard" in text
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_start_admin_bypasses_join(monkeypatch, session, session_factory, fake_state):
+    from app.config import get_settings  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    monkeypatch.setenv("ADMIN_IDS", "8502501681")
+    get_settings.cache_clear()
+    try:
+        user, _ = await users_svc.get_or_create_user(session, 8502501681, "admin", "Admin")
+        msg = FakeMessage("/start", user_id=8502501681)
+        cmd = CommandObject(prefix="/", command="start", mention=None, args=None)
+        await start_h.cmd_start(
+            msg, cmd, db_user=user, lang="en",
+            session_factory=session_factory, state=fake_state, user_created=False,
+        )
+        text = msg.sent[0][0]
+        assert "PLAY POINT Dashboard" in text
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_verify_join_success_marks_verified(monkeypatch, session, session_factory):
+    from app.bot.handlers import join as join_h  # noqa: PLC0415
+    from app.config import get_settings  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    get_settings.cache_clear()
+    try:
+        user, _ = await users_svc.get_or_create_user(session, 611, "joiner2", "Joiner2")
+        bot = FakeBot({-5167898134: "member", -5362892194: "member"})
+        cb = FakeCallback("join:verify", user_id=611, bot=bot)
+        await join_h.cb_verify_join(
+            cb, db_user=user, lang="en", session_factory=session_factory
+        )
+        await session.refresh(user)
+        assert user.join_verified is True
+        text = cb.message.edited[0][0] if cb.message.edited else cb.message.sent[0][0]
+        assert "PLAY POINT Dashboard" in text
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_verify_join_missing_one_group(monkeypatch, session, session_factory):
+    from app.bot.handlers import join as join_h  # noqa: PLC0415
+    from app.config import get_settings  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    get_settings.cache_clear()
+    try:
+        user, _ = await users_svc.get_or_create_user(session, 612, "joiner3", "Joiner3")
+        bot = FakeBot({-5167898134: "member", -5362892194: "left"})
+        cb = FakeCallback("join:verify", user_id=612, bot=bot)
+        await join_h.cb_verify_join(
+            cb, db_user=user, lang="en", session_factory=session_factory
+        )
+        await session.refresh(user)
+        assert user.join_verified is False
+        text = cb.message.edited[0][0] if cb.message.edited else cb.message.sent[0][0]
+        assert "haven't joined" in text
+        assert "Main & Support Group" in text
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_verify_join_check_failure_alerts(monkeypatch, session, session_factory):
+    from app.bot.handlers import join as join_h  # noqa: PLC0415
+    from app.config import get_settings  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    get_settings.cache_clear()
+    try:
+        user, _ = await users_svc.get_or_create_user(session, 613, "joiner4", "Joiner4")
+        bot = FakeBot({-5167898134: RuntimeError("boom")})
+        cb = FakeCallback("join:verify", user_id=613, bot=bot)
+        await join_h.cb_verify_join(
+            cb, db_user=user, lang="en", session_factory=session_factory
+        )
+        assert cb.answered, "should alert on check failure"
+        assert cb.answered[0][1] is True  # show_alert
+    finally:
+        get_settings.cache_clear()
 
 
 async def test_all_dashboard_buttons_exist():

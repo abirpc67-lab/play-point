@@ -10,6 +10,23 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "👋 Welcome to PLAY POINT!\n\n🛒 Buy • Sell • Trade • Earn\n\nBuy and sell Play Points safely — wallet, orders and receipts, all in one place.\n\n✅ Trusted Transactions • 100% Safe & Secure\n\n💬 Join our groups:\n✅ Payment Proof: https://t.me/+QcDsvtIQMXxjYWI1\n🆘 Main & Support Group: https://t.me/+5ImL-ulVZQFlZGFl\n\nChoose your language / ভাষা বেছে নিন:",
         "bn": "👋 PLAY POINT-এ স্বাগতম!\n\n🛒 Buy • Sell • Trade • Earn\n\nনিরাপদে Play Point কিনুন আর বিক্রি করুন — ওয়ালেট, অর্ডার আর রসিদ, সব এক জায়গায়।\n\n✅ Trusted Transactions • 100% Safe & Secure\n\n💬 আমাদের গ্রুপে যোগ দিন:\n✅ Payment Proof: https://t.me/+QcDsvtIQMXxjYWI1\n🆘 Main & Support Group: https://t.me/+5ImL-ulVZQFlZGFl\n\nChoose your language / ভাষা বেছে নিন:",
     },
+    "join_required": {
+        "en": "👋 Welcome to PLAY POINT!\n\n🛒 Buy • Sell • Trade • Earn\n\n✅ Trusted Transactions • 100% Safe & Secure\n\n🔔 To start, please join our groups first — tap a link below, tap Join, then come back and tap Verify:",
+        "bn": "👋 PLAY POINT-এ স্বাগতম!\n\n🛒 Buy • Sell • Trade • Earn\n\n✅ Trusted Transactions • 100% Safe & Secure\n\n🔔 শুরু করতে প্রথমে আমাদের গ্রুপে যোগ দিন — নিচের লিংকে tap করুন, Join চাপুন, তারপর ফিরে এসে Verify চাপুন:",
+    },
+    "join_verify": {"en": "✅ I Joined — Verify", "bn": "✅ আমি Join করেছি — Verify করুন"},
+    "join_not_joined": {
+        "en": "❌ You haven't joined {groups} yet — please join {groups} first, then tap Verify.",
+        "bn": "❌ আপনি এখনো {groups}-এ Join করেননি — প্রথমে {groups}-এ Join করুন, তারপর Verify চাপুন।",
+    },
+    "join_verified": {
+        "en": "✅ Verified! Welcome to PLAY POINT.",
+        "bn": "✅ Verified! PLAY POINT-এ স্বাগতম।",
+    },
+    "join_check_failed": {
+        "en": "⚠️ Couldn't check your membership right now — please try again in a moment.",
+        "bn": "⚠️ এখন আপনার membership check করা যাচ্ছে না — একটু পরে আবার চেষ্টা করুন।",
+    },
     "language_set": {
         "en": "✅ Language set to English.",
         "bn": "✅ ভাষা বাংলা করা হয়েছে।",

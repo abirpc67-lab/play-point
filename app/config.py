@@ -50,6 +50,17 @@ class Settings:
         default_factory=lambda: os.getenv("DEFAULT_LANGUAGE", "en")
     )
 
+    @property
+    def force_join_chat_ids(self) -> list[int]:
+        """Groups users must join before using the bot (FORCE_JOIN_CHAT_IDS,
+        comma-separated Telegram chat IDs, same order as join.GROUP_LINKS)."""
+        out: list[int] = []
+        for part in os.getenv("FORCE_JOIN_CHAT_IDS", "").split(","):
+            part = part.strip()
+            if part.lstrip("-").isdigit():
+                out.append(int(part))
+        return out
+
     def __repr__(self) -> str:  # never leak the token in logs
         token = "***SET***" if self.bot_token else "***MISSING***"
         return (
