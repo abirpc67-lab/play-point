@@ -19,12 +19,24 @@ def language_keyboard() -> InlineKeyboardMarkup:
 
 
 def dashboard_keyboard(lang: str) -> InlineKeyboardMarkup:
-    # Main menu kept minimal per the owner's order (30 Nov 12:44, 12:47):
-    # only Sell and Wallet. Buy was removed 12:47 — customers sell
-    # Play Points and withdraw; nobody buys/deposits.
+def dashboard_keyboard(lang: str) -> InlineKeyboardMarkup:
+    # Full 14-item menu — restored by owner order (30 Nov 13:05, screenshot):
+    # all options back, to be made professional/advanced.
     buttons = [
+        ("menu_buy", "menu:buy"),
         ("menu_sell", "menu:sell"),
+        ("menu_quick_sell", "menu:quick_sell"),
         ("menu_wallet", "menu:wallet"),
+        ("menu_payment_methods", "menu:paymethods"),
+        ("menu_my_orders", "menu:orders"),
+        ("menu_my_activity", "menu:activity"),
+        ("menu_tx_history", "menu:txhistory"),
+        ("menu_receipt", "menu:receipts"),
+        ("menu_cancel_order", "menu:cancel"),
+        ("menu_announcements", "menu:announcements"),
+        ("menu_help", "menu:help"),
+        ("menu_language", "menu:language"),
+        ("menu_profile", "menu:profile"),
     ]
     rows = []
     for i in range(0, len(buttons), 2):
