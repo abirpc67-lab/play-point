@@ -27,7 +27,7 @@ from app.security import ValidationError
 from app.services import orders as orders_svc
 from app.services import payments as payments_svc
 from app.services import products as products_svc
-from app.utils import is_valid_quantity, mask_account, money_str
+from app.utils import is_valid_quantity, money_str
 
 router = Router()
 
@@ -130,7 +130,7 @@ async def cb_buy_method(
             "enter_payment_ref", lang,
             amount=money_str(total),
             method=method.name,
-            account=mask_account(method.account_number),
+            account=method.account_number,
         ),
         back_home_keyboard(lang),
     )

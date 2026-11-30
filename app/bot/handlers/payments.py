@@ -8,7 +8,7 @@ from app.bot.handlers.common import answer_or_edit
 from app.bot.keyboards import back_home_keyboard
 from app.i18n import t
 from app.services import payments as payments_svc
-from app.utils import mask_account
+from app.utils import money_str
 
 router = Router()
 
@@ -25,7 +25,7 @@ async def cb_paymethods(callback: CallbackQuery, lang: str, session_factory):
         lines.append(
             f"💳 {m.name}\n"
             f"   👤 {m.account_name or '-'}\n"
-            f"   🔢 {mask_account(m.account_number)}\n"
+            f"   🔢 {m.account_number or '-'}\n"
             f"   📝 {m.instructions or '-'}"
         )
     title = "💳 Payment Methods" if lang == "en" else "💳 পেমেন্ট মাধ্যম"

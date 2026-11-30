@@ -15,7 +15,7 @@ from app.security import ValidationError, validate_reference
 from app.services import payments as payments_svc
 from app.services import wallet as wallet_svc
 from app.services.users import InsufficientFundsError
-from app.utils import is_valid_amount, mask_account, money_str
+from app.utils import is_valid_amount, money_str
 
 router = Router()
 
@@ -83,10 +83,10 @@ async def deposit_amount(message: Message, lang: str, state: FSMContext, session
     await state.update_data(amount=str(amount))
     await state.set_state(DepositStates.reference)
     await message.answer(
-        f"💳 {method.name} ({mask_account(method.account_number)})\n"
+        f"💳 {method.name} ({method.account_number})\n"
         f"💰 {money_str(amount)} BDT\n\n"
         + t("enter_payment_ref", lang, amount=money_str(amount), method=method.name,
-            account=mask_account(method.account_number))
+            account=method.account_number)
     )
 
 
