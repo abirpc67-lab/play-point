@@ -1,6 +1,7 @@
 # PLAY POINT — Draft rates & prices (NOT applied, approval needed)
 
-Prepared: 2026-11-30 ~13:45 Dhaka. Status: DRAFT ONLY — nothing was written to the bot DB.
+Prepared: 2026-11-30 ~13:45 Dhaka; UPDATED ~14:40 Dhaka with the Discount
+Coupon Sell section (6 coupons, ids 33–38). Status: DRAFT ONLY — nothing was written to the bot DB.
 The bot currently shows "Not configured yet" for every Sell country and both Buy
 categories, because `product_prices.sell_rate` / `buy_price` are NULL for all 32
 products (verified in `data/play_point.db` 2026-11-30 13:44 Dhaka), and the two Buy
@@ -56,13 +57,41 @@ No market benchmark was found for loaded Play Points accounts, so no prices are
 suggested here. He needs to give the account tiers (e.g. points loaded per
 account) and the price per tier.
 
+## Discount Coupon Sell (NEW 30 Nov 13:56 Dhaka — menu option added after the first draft)
+
+6 coupon products created in the live DB (kind='coupon', Category "Discount
+Coupons", ids 33–38, currency BDT, `sell_rate` NULL — verified 2026-11-30
+~14:40 Dhaka). Tapping a coupon shows its price when set, otherwise
+"Not configured yet" (verified live 14:01 Dhaka).
+
+Draft buy-back prices use the SAME ~70% rule as the Sell rates above
+(৳100 per $1 of face value), because a coupon is worth roughly its face value
+to a buyer who can use it:
+
+| Coupon | Product id | Draft sell_rate (BDT) |
+|---|---|---|
+| $1 Coupon | 33 | **70** |
+| $2 Coupon | 34 | **140** |
+| $3 Coupon | 35 | **210** |
+| $4 Coupon | 36 | **280** |
+| 95% $4 Coupon | 37 | **— needs his call** |
+| 95% $10 Coupon | 38 | **— needs his call** |
+
+⚠️ The two "95%" coupons have NO draft price: it is unclear what "95%" means
+(95% off up to $4 / $10? or a $4 / $10 coupon sold at 95% of face?). If it
+means a discount worth $4 / $10 at 95%, the 70% rule would give ~৳265 / ~৳665 —
+but do NOT apply those numbers until he confirms what the coupons are.
+He only needs to say what each 95% coupon is worth in BDT (or what it does),
+and the table is complete.
+
 ## How to apply (only after his approval)
 
 1. `UPDATE product_prices SET sell_rate = <rate> WHERE product_id IN (1, 2, 18, 20, 27, 30);`
 2. Create Card Buy products under category_id 3 with `product_prices.buy_price`
    per the table above (min_qty 1, max_qty 1 per package).
-3. Restart the bot, then live-test Sell → USA and Buy → Card Buy.
-4. Play Points Accounts stay empty until he gives tiers + prices.
+3. `UPDATE product_prices SET sell_rate = <rate> WHERE product_id IN (33, 34, 35, 36);`
+   (coupons 37–38 only after he confirms what the 95% coupons are worth).
+4. Restart the bot, then live-test Sell → USA and Buy → Card Buy.
 
 ## Verified alongside this draft (2026-11-30 ~13:42–13:44 Dhaka)
 

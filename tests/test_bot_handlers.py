@@ -393,14 +393,39 @@ async def test_coupon_tap_with_price_asks_quantity(session, session_factory, fak
     assert fake_state.data["category"] == "coupon"
 
 
+async def test_playpass_menu_no_products_shows_not_configured(session_factory, fake_state):
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    cb = FakeCallback("menu:playpass_sell", user_id=630)
+    await sell_h.cb_playpass_sell_menu(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text = cb.message.edited[0][0]
+    assert "Not configured yet" in text
+
+
+async def test_playpass_tap_with_price_asks_quantity(session, session_factory, fake_state):
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    product = await products_svc.create_product(session, "PlayPass 1 Month", "playpass_offer")
+    await products_svc.set_price(session, product.id, sell_rate="150.00")
+    cb = FakeCallback(f"sell:prod:{product.id}", user_id=631)
+    await sell_h.cb_sell_product(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text = cb.message.edited[0][0]
+    assert "PlayPass 1 Month" in text
+    assert "quantity" in text.lower()
+    assert fake_state.data["category"] == "playpass_offer"
+
+
 async def test_all_dashboard_buttons_exist():
     from app.bot.keyboards import dashboard_keyboard  # noqa: PLC0415
     kb = dashboard_keyboard("en")
     callbacks = {b.callback_data for row in kb.inline_keyboard for b in row}
-    # 14-item menu, owner order 30 Nov 13:56: "Buy" only, Payment Methods
-    # removed, Discount Coupon Sell added.
+    # 14-item menu, owner order 30 Nov 15:18: Quick Sell replaced by
+    # PlayPass Offer Sell; coupon emoji is now 🏷️ (discount tag).
     expected = {
-        "menu:buy", "menu:sell", "menu:quick_sell", "menu:coupon_sell",
+        "menu:buy", "menu:sell", "menu:playpass_sell", "menu:coupon_sell",
         "menu:wallet", "menu:orders", "menu:activity", "menu:txhistory",
         "menu:receipts", "menu:cancel", "menu:announcements", "menu:help",
         "menu:language", "menu:profile",
@@ -409,4 +434,6 @@ async def test_all_dashboard_buttons_exist():
     labels = [b.text for row in kb.inline_keyboard for b in row]
     assert any(label == "🛒 Buy" for label in labels)
     assert not any("Payment Methods" in label for label in labels)
-    assert any("Discount Coupon Sell" in label for label in labels)
+    assert not any("Quick Sell" in label for label in labels)
+    assert any("PlayPass Offer Sell" in label for label in labels)
+    assert any("🏷️ Discount Coupon Sell" in label for label in labels)

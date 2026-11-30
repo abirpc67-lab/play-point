@@ -108,7 +108,7 @@ async def cb_receipt_send(callback: CallbackQuery, db_user, lang: str, session_f
     async with session_factory() as session:
         receipt = await session.get(Receipt, receipt_id)
     if receipt is None or receipt.user_id != db_user.id:
-        await callback.answer("Not found", show_alert=True)
+        await callback.answer(t("not_found", lang), show_alert=True)
         return
     await callback.answer()
     text = t(

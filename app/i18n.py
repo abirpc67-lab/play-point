@@ -12,7 +12,7 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "join_required": {
         "en": "👋 Welcome to PLAY POINT!\n\n🛒 Buy • Sell • Trade • Earn\n\n✅ Trusted Transactions • 100% Safe & Secure\n\n🔔 To start, please join our groups first — tap a link below, tap Join, then come back and tap Verify:",
-        "bn": "👋 PLAY POINT-এ স্বাগতম!\n\n🛒 Buy • Sell • Trade • Earn\n\n✅ Trusted Transactions • 100% Safe & Secure\n\n🔔 শুরু করতে প্রথমে আমাদের গ্রুপে যোগ দিন — নিচের লিংকে tap করুন, Join চাপুন, তারপর ফিরে এসে Verify চাপুন:",
+        "bn": "👋 PLAY POINT-এ স্বাগতম!\n\n🛒 Buy • Sell • Trade • Earn\n\n✅ Trusted Transactions • 100% Safe & Secure\n\n🔔 শুরু করতে প্রথমে আমাদের গ্রুপে যোগ দিন — নিচের লিঙ্কে ট্যাপ করুন, Join চাপুন, তারপর ফিরে এসে Verify চাপুন:",
     },
     "join_verify": {"en": "✅ I Joined — Verify", "bn": "✅ আমি Join করেছি — Verify করুন"},
     "join_not_joined": {
@@ -41,7 +41,7 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "dashboard_body": {
         "en": "💰 Balance: {balance} BDT (Pending: {pending} BDT)\n📋 Orders: {orders}\n\nPick an option below:",
-        "bn": "💰 ব্যালেন্স: {balance} BDT (Pending: {pending} BDT)\n📋 অর্ডার: {orders}\n\nনিচে থেকে বেছে নিন:",
+        "bn": "💰 ব্যালেন্স: {balance} BDT (Pending: {pending} BDT)\n📋 অর্ডার: {orders}\n\nনিচ থেকে বেছে নিন:",
     },
     "back": {"en": "⬅️ Back", "bn": "⬅️ ফিরে যান"},
     "home": {"en": "🏠 Home", "bn": "🏠 হোম"},
@@ -49,8 +49,11 @@ STRINGS: dict[str, dict[str, str]] = {
     "confirm": {"en": "✅ Confirm", "bn": "✅ নিশ্চিত করুন"},
     "menu_buy": {"en": "🛒 Buy", "bn": "🛒 Buy"},
     "menu_sell": {"en": "💸 Sell Play Points", "bn": "💸 Play Point বিক্রি করুন"},
-    "menu_coupon_sell": {"en": "🎫 Discount Coupon Sell", "bn": "🎫 ডিসকাউন্ট কুপন বিক্রি"},
+    "menu_coupon_sell": {"en": "🏷️ Discount Coupon Sell", "bn": "🏷️ ডিসকাউন্ট কুপন বিক্রি"},
     "choose_coupon": {"en": "Choose the coupon:", "bn": "কুপন বেছে নিন:"},
+    "menu_playpass_sell": {"en": "🎮 PlayPass Offer Sell", "bn": "🎮 PlayPass Offer Sell"},
+    "choose_playpass": {"en": "Choose the offer:", "bn": "অফার বেছে নিন:"},
+    "not_found": {"en": "❌ Not found.", "bn": "❌ পাওয়া যায়নি।"},
     "menu_quick_sell": {"en": "⚡ Quick Sell", "bn": "⚡ Quick Sell"},
     "menu_wallet": {"en": "👛 Wallet", "bn": "👛 ওয়ালেট"},
     "menu_payment_methods": {"en": "💳 Payment Methods", "bn": "💳 পেমেন্ট মাধ্যম"},
@@ -91,9 +94,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "✅ Order created!\n🆔 Order ID: {order_id}\n💰 Total: {amount} BDT\n📌 Status: Pending\n\nThe admin will verify your payment and update the status.",
         "bn": "✅ অর্ডার তৈরি হয়েছে!\n🆔 অর্ডার আইডি: {order_id}\n💰 মোট: {amount} BDT\n📌 স্ট্যাটাস: Pending\n\nঅ্যাডমিন আপনার পেমেন্ট যাচাই করে স্ট্যাটাস জানাবেন।",
     },
+    "sell_order_created": {
+        "en": "✅ Sell order created!\n🆔 Order ID: {order_id}\n💰 Payout: {amount} BDT\n📌 Status: Pending\n\nThe admin will review it and send your payment.",
+        "bn": "✅ বিক্রির অর্ডার তৈরি হয়েছে!\n🆔 অর্ডার আইডি: {order_id}\n💰 পেমেন্ট: {amount} BDT\n📌 স্ট্যাটাস: Pending\n\nঅ্যাডমিন যাচাই করে আপনার টাকা পাঠাবেন।",
+    },
     "sell_estimated": {
-        "en": "💰 Estimated payout: {payout} BDT\n(rate {rate} BDT per point)\n\nConfirm this sell order?",
-        "bn": "💰 আনুমানিক পেমেন্ট: {payout} BDT\n(রেট {rate} BDT প্রতি পয়েন্ট)\n\nএই বিক্রির অর্ডারটি নিশ্চিত করবেন?",
+        "en": "💰 Estimated payout: {payout} BDT\n(rate: {rate} BDT per unit)\n\nConfirm this sell order?",
+        "bn": "💰 আনুমানিক পেমেন্ট: {payout} BDT\n(রেট: {rate} BDT প্রতি ইউনিট)\n\nএই বিক্রির অর্ডারটি নিশ্চিত করবেন?",
     },
     "duplicate_blocked": {
         "en": "⚠️ You already have a pending order like this. Please wait for the admin or cancel it first.",
@@ -144,8 +151,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bn": "❌ এই অর্ডার বাতিল করা যাবে না (স্ট্যাটাস: {status})। শুধু Pending / Under Review অর্ডার বাতিল করা যায়।",
     },
     "help_text": {
-        "en": "❓ Help & Support\n\n• Buy/Sell: choose a package, pay, send the reference.\n• Wallet: deposit, withdraw, history.\n• Problems? Open a support ticket below and an admin will reply.",
-        "bn": "❓ সাহায্য ও সাপোর্ট\n\n• কেনা/বেচা: প্যাকেজ বেছে পেমেন্ট করে রেফারেন্স দিন।\n• ওয়ালেট: ডিপোজিট, উত্তোলন, ইতিহাস।\n• সমস্যা হলে নিচে সাপোর্ট টিকিট খুলুন, অ্যাডমিন উত্তর দেবেন।",
+        "en": "❓ Help & Support\n\n• Buy: choose a package, pay, send the reference.\n• Sell: choose an item, enter quantity, confirm — the admin will send your payment.\n• Wallet: deposit, withdraw, history.\n• Problems? Open a support ticket below and an admin will reply.",
+        "bn": "❓ সাহায্য ও সাপোর্ট\n\n• কেনা: প্যাকেজ বেছে পেমেন্ট করে রেফারেন্স দিন।\n• বেচা: আইটেম বেছে পরিমাণ লিখে নিশ্চিত করুন — অ্যাডমিন আপনার টাকা পাঠাবেন।\n• ওয়ালেট: ডিপোজিট, উত্তোলন, ইতিহাস।\n• সমস্যা হলে নিচে সাপোর্ট টিকিট খুলুন, অ্যাডমিন উত্তর দেবেন।",
     },
     "profile_text": {
         "en": "👤 My Profile\n\n🆔 Telegram ID: {tid}\n👤 Name: {name}\n🌐 Language: {language}\n📌 Status: {status}\n📅 Joined: {joined}",

@@ -58,7 +58,7 @@ async def cb_order_view(callback: CallbackQuery, db_user, lang: str, session_fac
     async with session_factory() as session:
         order = await orders_svc.get_order(session, order_id)
     if order is None or order.user_id != db_user.id:
-        await callback.answer("Not found", show_alert=True)
+        await callback.answer(t("not_found", lang), show_alert=True)
         return
     await answer_or_edit(callback, order_text(order, lang), order_detail_keyboard(lang, order))
 
@@ -71,7 +71,7 @@ async def cb_order_cancel_start(
     async with session_factory() as session:
         order = await orders_svc.get_order(session, order_id)
     if order is None or order.user_id != db_user.id:
-        await callback.answer("Not found", show_alert=True)
+        await callback.answer(t("not_found", lang), show_alert=True)
         return
     if order.status not in ("pending", "under_review"):
         await answer_or_edit(

@@ -19,12 +19,12 @@ def language_keyboard() -> InlineKeyboardMarkup:
 
 
 def dashboard_keyboard(lang: str) -> InlineKeyboardMarkup:
-    # Full 14-item menu — owner order 30 Nov 13:56: "Buy Play Points" is now
-    # just "Buy", Payment Methods removed, Discount Coupon Sell added.
+    # Full 14-item menu — owner order 30 Nov 15:18: Quick Sell replaced by
+    # PlayPass Offer Sell (Quick Sell flow code stays, unreachable from menu).
     buttons = [
         ("menu_buy", "menu:buy"),
         ("menu_sell", "menu:sell"),
-        ("menu_quick_sell", "menu:quick_sell"),
+        ("menu_playpass_sell", "menu:playpass_sell"),
         ("menu_coupon_sell", "menu:coupon_sell"),
         ("menu_wallet", "menu:wallet"),
         ("menu_my_orders", "menu:orders"),

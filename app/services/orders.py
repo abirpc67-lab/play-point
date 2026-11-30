@@ -26,7 +26,7 @@ from app.services import wallet as wallet_svc
 from app.services.users import InsufficientFundsError, require_active
 from app.utils import generate_order_number, generate_transaction_id, to_decimal
 
-SELL_CATEGORIES = ("play_credit", "gpc", "coupon")
+SELL_CATEGORIES = ("play_credit", "gpc", "coupon", "playpass_offer")
 
 
 class DuplicateOrderError(AlreadyProcessedError):

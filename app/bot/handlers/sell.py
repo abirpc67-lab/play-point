@@ -69,7 +69,30 @@ async def cb_coupon_sell_menu(
         return
     await answer_or_edit(
         callback,
-        "🎫 " + t("choose_coupon", lang),
+        "🏷️ " + t("choose_coupon", lang),
+        sell_country_keyboard(lang, products, "sell"),
+    )
+
+
+@router.callback_query(F.data == "menu:playpass_sell")
+async def cb_playpass_sell_menu(
+    callback: CallbackQuery, lang: str, session_factory, state: FSMContext,
+):
+    await state.clear()
+    await state.update_data(kind="sell")
+    async with session_factory() as session:
+        result = await session.execute(
+            select(Product)
+            .where(Product.kind == "playpass_offer", Product.is_active.is_(True))
+            .order_by(Product.id)
+        )
+        products = list(result.scalars().all())
+    if not products:
+        await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
+        return
+    await answer_or_edit(
+        callback,
+        "🎮 " + t("choose_playpass", lang),
         sell_country_keyboard(lang, products, "sell"),
     )
 
@@ -187,6 +210,6 @@ async def cb_sell_confirm(
     await state.clear()
     await answer_or_edit(
         callback,
-        t("order_created", lang, order_id=order.order_number, amount=money_str(order.payout_amount or 0)),
+        t("sell_order_created", lang, order_id=order.order_number, amount=money_str(order.payout_amount or 0)),
         home_keyboard(lang),
     )

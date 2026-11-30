@@ -136,7 +136,7 @@ async def cb_buy_method(
     async with session_factory() as session:
         method = await session.get(PaymentMethod, method_id)
     if method is None:
-        await callback.answer("Not found", show_alert=True)
+        await callback.answer(t("not_found", lang), show_alert=True)
         return
     await state.update_data(method_id=method_id)
     await state.set_state(BuyStates.reference)
