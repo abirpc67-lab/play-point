@@ -98,6 +98,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "✅ Sell order created!\n🆔 Order ID: {order_id}\n💰 Payout: {amount} BDT\n📌 Status: Pending\n\nThe admin will review it and send your payment.",
         "bn": "✅ বিক্রির অর্ডার তৈরি হয়েছে!\n🆔 অর্ডার আইডি: {order_id}\n💰 পেমেন্ট: {amount} BDT\n📌 স্ট্যাটাস: Pending\n\nঅ্যাডমিন যাচাই করে আপনার টাকা পাঠাবেন।",
     },
+    "session_expired": {
+        "en": "⏰ This screen is from an old session — please send /start and try again.",
+        "bn": "⏰ এটা পুরনো সেশনের স্ক্রিন — /start পাঠিয়ে আবার চেষ্টা করুন।",
+    },
     "sell_estimated": {
         "en": "💰 Estimated payout: {payout} BDT\n(rate: {rate} BDT per unit)\n\nConfirm this sell order?",
         "bn": "💰 আনুমানিক পেমেন্ট: {payout} BDT\n(রেট: {rate} BDT প্রতি ইউনিট)\n\nএই বিক্রির অর্ডারটি নিশ্চিত করবেন?",

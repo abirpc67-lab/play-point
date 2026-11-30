@@ -701,6 +701,44 @@ async def test_quantity_prompt_shows_clean_numbers(session, session_factory, fak
     assert "1.0000" not in text
 
 
+async def test_stale_sell_confirm_after_restart_replies_gracefully(session, session_factory, fake_state):
+    # Buttons on old messages outlive the in-memory FSM state: after a bot
+    # restart the state is empty, so Confirm must not crash with KeyError
+    # and must tell the user to start again.
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    from tests.conftest import make_user  # noqa: PLC0415
+    user = await make_user(session, telegram_id=656)
+    cb = FakeCallback("sell:confirm", user_id=656)
+    await sell_h.cb_sell_confirm(
+        cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text = cb.message.edited[0][0]
+    assert "old session" in text
+    assert "/start" in text
+
+
+async def test_stale_buy_confirm_after_restart_replies_gracefully(session, session_factory, fake_state):
+    from app.bot.handlers import buy as buy_h  # noqa: PLC0415
+    from tests.conftest import make_user  # noqa: PLC0415
+    user = await make_user(session, telegram_id=657)
+    cb = FakeCallback("buy:confirm", user_id=657)
+    await buy_h.cb_buy_confirm(
+        cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text = cb.message.edited[0][0]
+    assert "old session" in text
+
+
+async def test_errors_handler_accepts_error_event():
+    from aiogram.types import ErrorEvent, Update  # noqa: PLC0415
+    from app.bot import create_dispatcher  # noqa: PLC0415
+    from app.config import get_settings  # noqa: PLC0415
+    dp = create_dispatcher(session_factory=None, settings=get_settings())
+    handler = next(iter(dp.errors.handlers))
+    event = ErrorEvent(update=Update(update_id=1), exception=ValueError("boom"))
+    assert await handler.callback(event) is True
+
+
 async def test_all_dashboard_buttons_exist():
     from app.bot.keyboards import dashboard_keyboard  # noqa: PLC0415
     kb = dashboard_keyboard("en")

@@ -9,6 +9,8 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
 
+from aiogram.types import ErrorEvent
+
 from app.bot.handlers import register_all
 from app.bot.middlewares import UserMiddleware
 from app.config import Settings
@@ -26,9 +28,11 @@ def create_dispatcher(session_factory, settings: Settings) -> Dispatcher:
     register_all(dp)
 
     @dp.errors()
-    async def errors_handler(event, error):
+    async def errors_handler(event: ErrorEvent):
+        # aiogram 3.34 passes a single ErrorEvent; the exception is on it.
         # Never log update content that might contain secrets.
-        logger.exception("bot error: %s: %s", type(error).__name__, error)
+        exc = event.exception
+        logger.exception("bot error: %s: %s", type(exc).__name__, exc)
         return True
 
     return dp

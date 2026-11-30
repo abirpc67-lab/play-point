@@ -180,6 +180,12 @@ async def cb_buy_confirm(
     callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext,
 ):
     data = await state.get_data()
+    # Same stale-button guard as the sell confirm: FSM state is in-memory,
+    # so a Confirm tapped after a restart must fail gracefully.
+    if not all(k in data for k in ("product_id", "quantity", "method_id", "reference")):
+        await state.clear()
+        await answer_or_edit(callback, t("session_expired", lang), home_keyboard(lang))
+        return
     try:
         async with session_factory() as session:
             order = await orders_svc.create_buy_order(

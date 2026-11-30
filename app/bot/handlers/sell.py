@@ -277,6 +277,13 @@ async def cb_sell_confirm(
     callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext,
 ):
     data = await state.get_data()
+    # Buttons on old messages outlive the in-memory FSM state: after a bot
+    # restart the state is empty, so a stale Confirm must fail gracefully
+    # instead of crashing with KeyError and leaving the user hanging.
+    if not all(k in data for k in ("category", "quantity", "product_id")):
+        await state.clear()
+        await answer_or_edit(callback, t("session_expired", lang), home_keyboard(lang))
+        return
     kind = data.get("kind", "sell")
     try:
         async with session_factory() as session:
