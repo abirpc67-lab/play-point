@@ -125,10 +125,10 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
                 raise HTTPException(status_code=403, detail=f"missing permission: {code}")
         return tid
 
-    def render(request: Request, template: str, **ctx):
+    def render(request: Request, template: str, status_code: int = 200, **ctx):
         ctx.setdefault("modules", MODULES)
         ctx.setdefault("admin_tid", request.session.get("admin_tid"))
-        return TEMPLATES.TemplateResponse(request, template, ctx)
+        return TEMPLATES.TemplateResponse(request, template, ctx, status_code=status_code)
 
     # ---------------------------------------------------------------- health / login
     @app.get("/health")
@@ -258,6 +258,37 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
         return RedirectResponse(f"/users/{user_id}", status_code=303)
 
     # ---------------------------------------------------------------- orders
+    async def _resolve_order(session, identifier):
+        """Resolve an order by numeric id or by order number (PP-...).
+
+        The lists show order numbers, so an admin pasting a number into the
+        URL (or following a stale link) must land on the order, not on a
+        raw JSON 404.
+        """
+        identifier = str(identifier).strip()
+        try:
+            numeric_id = int(identifier)
+        except (TypeError, ValueError):
+            numeric_id = None
+        if numeric_id is not None:
+            order = await orders_svc.get_order(session, numeric_id)
+            if order is not None:
+                return order
+        result = await session.execute(
+            select(Order).where(Order.order_number == identifier))
+        return result.scalars().first()
+
+    async def _orders_list_response(request: Request, error: str, status_code: int = 200):
+        """Render the /orders list with an error banner (used for a
+        missing order instead of a raw JSON 404)."""
+        async with session_factory() as session:
+            orders = await orders_svc.search_orders(session, limit=100)
+        return render(request, "table.html", **_table(
+            "Orders", [("order_number", "Order"), ("kind", "Kind"), ("category", "Category"),
+                       ("quantity", "Qty"), ("total", "Total BDT"), ("status", "Status"),
+                       ("proof", "Proof"), ("created", "Created"), ("view", "View")],
+            _order_rows(orders)), search="", error=error, status_code=status_code)
+
     def _order_rows(orders):
         return [{
             "order_number": o.order_number, "kind": o.kind,
@@ -265,6 +296,7 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
             "total": money_str(o.total_amount), "status": o.status,
             "proof": "📷 yes" if o.payment_proof_path else "—",
             "created": _fmt(o.created_at), "url": f"/orders/{o.id}",
+            "view": "View",
         } for o in orders]
 
     @app.get("/orders", response_class=HTMLResponse)
@@ -277,7 +309,7 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
         return render(request, "table.html", **_table(
             "Orders", [("order_number", "Order"), ("kind", "Kind"), ("category", "Category"),
                        ("quantity", "Qty"), ("total", "Total BDT"), ("status", "Status"),
-                       ("proof", "Proof"), ("created", "Created")], _order_rows(orders)), search=q)
+                       ("proof", "Proof"), ("created", "Created"), ("view", "View")], _order_rows(orders)), search=q)
 
     @app.get("/orders/buy", response_class=HTMLResponse)
     async def buy_orders_page(request: Request):
@@ -287,7 +319,7 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
         return render(request, "table.html", **_table(
             "Buy Orders", [("order_number", "Order"), ("quantity", "Qty"),
                            ("total", "Total BDT"), ("status", "Status"),
-                           ("proof", "Proof"), ("created", "Created")],
+                           ("proof", "Proof"), ("created", "Created"), ("view", "View")],
             _order_rows(orders)))
 
     @app.get("/orders/sell", response_class=HTMLResponse)
@@ -298,7 +330,7 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
         return render(request, "table.html", **_table(
             "Sell Orders", [("order_number", "Order"), ("category", "Category"),
                             ("quantity", "Qty"), ("total", "Payout BDT"), ("status", "Status"),
-                            ("proof", "Proof"), ("created", "Created")], _order_rows(orders)))
+                            ("proof", "Proof"), ("created", "Created"), ("view", "View")], _order_rows(orders)))
 
     @app.get("/orders/quick-sell", response_class=HTMLResponse)
     async def quick_sell_orders_page(request: Request):
@@ -308,15 +340,16 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
         return render(request, "table.html", **_table(
             "Quick Sell Orders", [("order_number", "Order"), ("category", "Category"),
                                   ("quantity", "Qty"), ("total", "Payout BDT"), ("status", "Status"),
-                                  ("proof", "Proof"), ("created", "Created")], _order_rows(orders)))
+                                  ("proof", "Proof"), ("created", "Created"), ("view", "View")], _order_rows(orders)))
 
     @app.get("/orders/{order_id}", response_class=HTMLResponse)
-    async def order_detail(request: Request, order_id: int, error: str | None = None):
+    async def order_detail(request: Request, order_id: str, error: str | None = None):
         await admin_tid(request)
         async with session_factory() as session:
-            order = await orders_svc.get_order(session, order_id)
+            order = await _resolve_order(session, order_id)
             if order is None:
-                raise HTTPException(404, "order not found")
+                return await _orders_list_response(
+                    request, error=f"Order not found: {order_id}", status_code=404)
             user = await session.get(User, order.user_id)
             history = (await session.execute(
                 select(OrderStatusHistory)
@@ -349,26 +382,38 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
                                           "created": _fmt(h.created_at)} for h in history]))
 
     @app.post("/orders/{order_id}/approve")
-    async def order_approve(request: Request, order_id: int):
+    async def order_approve(request: Request, order_id: str):
         tid = await require_perm(request, "orders.approve")
+        async with session_factory() as session:
+            order = await _resolve_order(session, order_id)
+            if order is None:
+                return await _orders_list_response(
+                    request, error=f"Order not found: {order_id}", status_code=404)
+            order_id_int = order.id
         try:
             async with session_factory() as session:
-                order = await orders_svc.set_order_status(session, order_id, "approved", tid, note="Approved via web dashboard")
+                order = await orders_svc.set_order_status(session, order_id_int, "approved", tid, note="Approved via web dashboard")
                 await admin_svc.audit(session, tid, "order.approve", f"order={order.order_number}")
         except (ValueError, AlreadyProcessedError) as exc:
             return await order_detail(request, order_id, error=str(exc))
-        return RedirectResponse(f"/orders/{order_id}", status_code=303)
+        return RedirectResponse(f"/orders/{order_id_int}", status_code=303)
 
     @app.post("/orders/{order_id}/reject")
-    async def order_reject(request: Request, order_id: int):
+    async def order_reject(request: Request, order_id: str):
         tid = await require_perm(request, "orders.approve")
+        async with session_factory() as session:
+            order = await _resolve_order(session, order_id)
+            if order is None:
+                return await _orders_list_response(
+                    request, error=f"Order not found: {order_id}", status_code=404)
+            order_id_int = order.id
         try:
             async with session_factory() as session:
-                order = await orders_svc.set_order_status(session, order_id, "rejected", tid, note="Rejected via web dashboard")
+                order = await orders_svc.set_order_status(session, order_id_int, "rejected", tid, note="Rejected via web dashboard")
                 await admin_svc.audit(session, tid, "order.reject", f"order={order.order_number}")
         except (ValueError, AlreadyProcessedError) as exc:
             return await order_detail(request, order_id, error=str(exc))
-        return RedirectResponse(f"/orders/{order_id}", status_code=303)
+        return RedirectResponse(f"/orders/{order_id_int}", status_code=303)
 
     # ---------------------------------------------------------------- wallet
     @app.get("/wallet", response_class=HTMLResponse)

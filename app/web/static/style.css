@@ -238,6 +238,8 @@ button:hover, .btn:hover { background: var(--accent-dark); text-decoration: none
   .filterbar input[type="search"] { max-width: 100%; }
   /* Approve / Reject fill the row — easy thumb targets. */
   .actions { flex-wrap: wrap; }
+  /* View buttons inside list tables — easy thumb targets too. */
+  table#pp-table .btn, table#pp-table-2 .btn { min-height: 44px; display: inline-flex; align-items: center; }
   .actions form { flex: 1 1 140px; }
   .actions button, .actions .btn { min-height: 48px; width: 100%; font-size: 16px; }
   .login-box { padding: 24px 20px; }

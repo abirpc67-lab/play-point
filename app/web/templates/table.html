@@ -20,7 +20,7 @@
   {% for row in rows %}
   <tr>
     {% for key, label in columns %}
-    <td data-label="{{ label }}">{% if row.url and loop.first %}<a href="{{ row.url }}">{{ row[key] }}</a>{% else %}{{ row[key] }}{% endif %}</td>
+    <td data-label="{{ label }}">{% if key == "view" and row.url %}<a class="btn" href="{{ row.url }}">View</a>{% elif row.url and loop.first %}<a href="{{ row.url }}">{{ row[key] }}</a>{% else %}{{ row[key] }}{% endif %}</td>
     {% endfor %}
   </tr>
   {% else %}

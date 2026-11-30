@@ -431,3 +431,56 @@ async def test_web_approve_after_reject_shows_error_not_500(web_env):
     assert second.status_code == 200
     assert "error-banner" in second.text
     assert "already rejected" in second.text
+
+
+async def test_web_orders_list_links_and_detail_by_id_or_number(web_env):
+    """30 Nov 22:48 live defect: /orders list links + detail page must be
+    reachable. The Order ID links to /orders/{id}, a View button links to
+    the same URL, and the detail page opens by numeric id AND by order
+    number (PP-...), showing the proof image and Approve/Reject."""
+    client, factory, tmp_path = web_env
+    async with factory() as s:
+        product = await make_buy_product(s)
+        method = await make_method(s)
+        user = await make_user(s, telegram_id=666)
+        order = await orders_svc.create_buy_order(
+            s, user, product.id, 1, method.id, "AB12CD34",
+        )
+        order.payment_proof_path = f"order_{order.id}.jpg"
+        await s.commit()
+    (tmp_path / f"order_{order.id}.jpg").write_bytes(b"fake-jpeg")
+    page = client.get("/orders")
+    assert page.status_code == 200
+    assert f'<a href="/orders/{order.id}">{order.order_number}</a>' in page.text
+    assert f'<a class="btn" href="/orders/{order.id}">View</a>' in page.text
+    assert "javascript:void(0)" not in page.text
+    # Buy / sell / quick-sell lists carry the same View button.
+    assert '<a class="btn" href="/orders/' in client.get("/orders/buy").text
+    # Detail reachable by numeric id and by order number.
+    for ident in (str(order.id), order.order_number):
+        detail = client.get(f"/orders/{ident}")
+        assert detail.status_code == 200, ident
+        assert order.order_number in detail.text
+        assert "Approve" in detail.text and "Reject" in detail.text
+        assert "proof-img" in detail.text
+        assert f"/proofs/order_{order.id}.jpg" in detail.text
+    # Approve by order number also works.
+    resp = client.post(f"/orders/{order.order_number}/approve", follow_redirects=False)
+    assert resp.status_code == 303
+    assert resp.headers["location"] == f"/orders/{order.id}"
+
+
+async def test_web_missing_order_renders_html_404_not_json(web_env):
+    """A missing order id must render the dashboard list page with an
+    error banner (404), not raw JSON {"detail": "order not found"}."""
+    client, _, _ = web_env
+    for bad in ("99999", "PP-20261130-000000"):
+        resp = client.get(f"/orders/{bad}")
+        assert resp.status_code == 404, bad
+        assert "application/json" not in resp.headers.get("content-type", "")
+        assert "not found" in resp.text.lower()
+        assert "error-banner" in resp.text
+        assert "/orders" in resp.text
+    resp = client.post("/orders/99999/approve", follow_redirects=False)
+    assert resp.status_code == 404
+    assert "error-banner" in resp.text
