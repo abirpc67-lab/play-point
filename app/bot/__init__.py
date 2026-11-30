@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import logging
+import os
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
 
 from app.bot.handlers import register_all
@@ -33,7 +35,15 @@ def create_dispatcher(session_factory, settings: Settings) -> Dispatcher:
 
 
 def create_bot(settings: Settings) -> Bot:
+    # The Muse VM reaches the internet only through an egress proxy, and
+    # aiohttp does not read proxy env vars on its own — without this the
+    # bot cannot reach api.telegram.org from the VM. On the owner's PC
+    # there is no such variable, so the bot connects directly there.
+    # The proxy URL is never logged.
+    proxy = os.getenv("HTTPS_PROXY") or os.getenv("HTTP_PROXY")
+    session = AiohttpSession(proxy=proxy) if proxy else None
     return Bot(
         token=settings.bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+        session=session,
     )
