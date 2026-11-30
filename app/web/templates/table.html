@@ -2,12 +2,18 @@
 {% block content %}
 {% if search is defined %}
 <form method="get" class="searchbar">
-  <input type="text" name="q" placeholder="Search…" value="{{ search }}">
+  <input type="text" name="q" placeholder="Search… / খুঁজুন…" value="{{ search }}">
   <button type="submit">Search</button>
 </form>
 {% endif %}
-<table>
-  <tr>{% for key, label in columns %}<th>{{ label }}</th>{% endfor %}</tr>
+<div class="filterbar">
+  <input type="search" id="table-filter" placeholder="🔍 Filter this list… / এই তালিকা ফিল্টার করুন…" aria-label="Filter rows">
+  <span class="filter-count" id="filter-count"></span>
+</div>
+<div class="table-wrap">
+<table id="pp-table">
+  <thead><tr>{% for key, label in columns %}<th>{{ label }}</th>{% endfor %}</tr></thead>
+  <tbody>
   {% for row in rows %}
   <tr>
     {% for key, label in columns %}
@@ -17,9 +23,11 @@
   {% else %}
   <tr><td colspan="{{ columns|length }}">No records yet.</td></tr>
   {% endfor %}
+  </tbody>
 </table>
+</div>
 {% if add_form %}
-<h2>Add new</h2>
+<h2>Add new · নতুন যোগ করুন</h2>
 <form method="post" action="{{ add_form }}" class="form">
   {% for name, label in add_fields %}
   <label>{{ label }}<input type="text" name="{{ name }}"></label>

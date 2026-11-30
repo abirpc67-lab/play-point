@@ -1,10 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
+<div class="table-wrap">
 <table class="kv">
   {% for label, value in fields %}
   <tr><th>{{ label }}</th><td>{{ value }}</td></tr>
   {% endfor %}
 </table>
+</div>
 {% if actions %}
 <div class="actions">
   {% for label, url, post in actions %}
@@ -17,7 +19,7 @@
 </div>
 {% endif %}
 {% if reply_form %}
-<h2>Reply</h2>
+<h2>Reply · উত্তর দিন</h2>
 <form method="post" action="{{ reply_form }}" class="form">
   <label>Reply<textarea name="reply" rows="4"></textarea></label>
   <button type="submit">Send reply</button>
@@ -38,8 +40,14 @@
 {% endif %}
 {% if sub_table %}
 <h2>{{ sub_table.title }}</h2>
-<table>
-  <tr>{% for key, label in sub_table.columns %}<th>{{ label }}</th>{% endfor %}</tr>
+<div class="filterbar">
+  <input type="search" id="table-filter" placeholder="🔍 Filter this list… / এই তালিকা ফিল্টার করুন…" aria-label="Filter rows">
+  <span class="filter-count" id="filter-count"></span>
+</div>
+<div class="table-wrap">
+<table id="pp-table">
+  <thead><tr>{% for key, label in sub_table.columns %}<th>{{ label }}</th>{% endfor %}</tr></thead>
+  <tbody>
   {% for row in sub_table.rows %}
   <tr>
     {% for key, label in sub_table.columns %}
@@ -49,6 +57,8 @@
   {% else %}
   <tr><td colspan="{{ sub_table.columns|length }}">No records yet.</td></tr>
   {% endfor %}
+  </tbody>
 </table>
+</div>
 {% endif %}
 {% endblock %}

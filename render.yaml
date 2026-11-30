@@ -1,0 +1,31 @@
+# PLAY POINT — Render Blueprint (paid).
+#
+# Deployed via the Render REST API (see the deploy notes in the repo
+# history); this file documents the service shape and lets the owner
+# re-create it from the dashboard/Blueprint flow.
+#
+# Secrets (BOT_TOKEN, WEB_SECRET_KEY, ADMIN_IDS, FORCE_JOIN_CHAT_IDS)
+# are NEVER in this file — they are set as Render environment variables
+# via the API. The SQLite database lives on the persistent disk at
+# /data/play_point.db (DATABASE_URL below); the disk is what keeps
+# orders/wallets alive across restarts and redeploys.
+services:
+  - type: web
+    name: play-point
+    env: python
+    region: singapore
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.0
+      - key: WEB_HOST
+        value: 0.0.0.0
+      - key: DATABASE_URL
+        value: sqlite+aiosqlite:////data/play_point.db
+    disk:
+      name: play-point-data
+      mountPath: /data
+      sizeGB: 1

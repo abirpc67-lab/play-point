@@ -36,7 +36,11 @@ class Settings:
     )
     log_level: str = field(default_factory=lambda: os.getenv("LOG_LEVEL", "INFO"))
     web_host: str = field(default_factory=lambda: os.getenv("WEB_HOST", "127.0.0.1"))
-    web_port: int = field(default_factory=lambda: int(os.getenv("WEB_PORT", "8000")))
+    web_port: int = field(
+        default_factory=lambda: int(
+            os.getenv("WEB_PORT", os.getenv("PORT", "8000"))
+        )
+    )  # Render injects PORT; WEB_PORT wins when set explicitly.
     web_secret_key: str = field(
         default_factory=lambda: os.getenv(
             "WEB_SECRET_KEY", "play-point-dev-secret-change-me"

@@ -1,23 +1,95 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="cards">
+{% set card_meta = {
+  "Total Users": ("👥", "মোট ব্যবহারকারী"),
+  "Active Users": ("✅", "সক্রিয় ব্যবহারকারী"),
+  "Total Orders": ("📋", "মোট অর্ডার"),
+  "Pending Orders": ("⏳", "অপেক্ষমাণ অর্ডার"),
+  "Completed Orders": ("✔️", "সম্পন্ন অর্ডার"),
+  "Buy Orders": ("🛒", "ক্রয় অর্ডার"),
+  "Sell Orders": ("💸", "বিক্রয় অর্ডার"),
+  "Pending Deposits": ("⬇️", "অপেক্ষমাণ ডিপোজিট"),
+  "Pending Withdrawals": ("⬆️", "অপেক্ষমাণ উত্তোলন"),
+  "Total Credits (BDT)": ("💰", "মোট ক্রেডিট"),
+  "Total Debits (BDT)": ("💳", "মোট ডেবিট"),
+  "Orders Today": ("📅", "আজকের অর্ডার"),
+} %}
+<div class="cards" id="pp-stat-cards">
   {% for label, value in cards %}
-  <div class="card"><div class="card-label">{{ label }}</div><div class="card-value">{{ value }}</div></div>
+  {% set meta = card_meta.get(label, ("📊", "")) %}
+  <div class="card">
+    <div class="card-icon">{{ meta[0] }}</div>
+    <div class="card-body">
+      <div class="card-label">{{ label }}</div>
+      {% if meta[1] %}<div class="card-bn">{{ meta[1] }}</div>{% endif %}
+      <div class="card-value">{{ value }}</div>
+    </div>
+  </div>
   {% endfor %}
 </div>
-<h2>Recent orders</h2>
-<table>
-  <tr><th>Order</th><th>Kind</th><th>Status</th><th>Total</th></tr>
+
+<div class="charts">
+  {# Bar chart of the most recent orders' totals (inline SVG, no JS lib). #}
+  <div class="chart-box" id="pp-chart-orders">
+    <h3>📈 Recent orders — total (BDT)</h3>
+    <div class="chart-sub">সাম্প্রতিক অর্ডারগুলোর মোট টাকা · last {{ recent|length }} orders</div>
+    {% if recent %}
+    {% set ns = namespace(max_total=0) %}
+    {% for o in recent %}{% if o.total_amount|float > ns.max_total %}{% set ns.max_total = o.total_amount|float %}{% endif %}{% endfor %}
+    <svg viewBox="0 0 560 200" role="img" aria-label="Recent order totals bar chart">
+      <line x1="40" y1="10" x2="40" y2="165" stroke="var(--border)" />
+      <line x1="40" y1="165" x2="550" y2="165" stroke="var(--border)" />
+      {% for o in recent %}
+      {% set x = 52 + loop.index0 * 62 %}
+      {% set h = (o.total_amount|float / ns.max_total * 130) if ns.max_total else 0 %}
+      <rect x="{{ x }}" y="{{ 165 - h }}" width="44" height="{{ h }}" rx="4" fill="#22c55e" />
+      <text class="bar-value" x="{{ x + 22 }}" y="{{ (165 - h - 6) if h > 12 else 152 }}" text-anchor="middle">{{ o.total_amount }} ৳</text>
+      <text class="bar-label" x="{{ x + 22 }}" y="182" text-anchor="middle">{{ o.order_number[-4:] }}</text>
+      {% endfor %}
+    </svg>
+    {% else %}
+    <p class="chart-empty">No orders yet — chart will appear once orders come in.</p>
+    {% endif %}
+  </div>
+
+  {# Status breakdown of the recent orders. #}
+  <div class="chart-box" id="pp-chart-status">
+    <h3>🧾 Orders by status</h3>
+    <div class="chart-sub">স্ট্যাটাস অনুযায়ী অর্ডার · last {{ recent|length }} orders</div>
+    {% if recent %}
+    {% for s in ["pending", "under_review", "completed", "cancelled", "rejected", "approved"] %}
+    {% set n = recent | selectattr("status", "equalto", s) | list | length %}
+    {% if n > 0 %}
+    <div class="status-row">
+      <span class="status-name">{{ s.replace("_", " ") }}</span>
+      <div class="status-track"><div class="status-fill st-{{ s }}" style="width: {{ (n / recent|length * 100)|round(0) }}%"></div></div>
+      <span class="status-count">{{ n }}</span>
+    </div>
+    {% endif %}
+    {% endfor %}
+    {% else %}
+    <p class="chart-empty">No orders yet.</p>
+    {% endif %}
+  </div>
+</div>
+
+<h2>Recent orders · সাম্প্রতিক অর্ডার</h2>
+<div class="table-wrap">
+<table id="pp-table">
+  <thead><tr><th>Order</th><th>Kind</th><th>Status</th><th>Total</th></tr></thead>
+  <tbody>
   {% for o in recent %}
   <tr>
     <td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td>
     <td>{{ o.kind }}</td>
-    <td><span class="badge">{{ o.status }}</span></td>
+    <td><span class="badge badge-{{ o.status }}">{{ o.status }}</span></td>
     <td>{{ o.total_amount }} BDT</td>
   </tr>
   {% else %}
   <tr><td colspan="4">No orders yet.</td></tr>
   {% endfor %}
+  </tbody>
 </table>
+</div>
 <p class="muted">All numbers come from the live database — nothing here is hard-coded.</p>
 {% endblock %}
