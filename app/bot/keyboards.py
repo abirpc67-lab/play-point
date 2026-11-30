@@ -19,7 +19,6 @@ def language_keyboard() -> InlineKeyboardMarkup:
 
 
 def dashboard_keyboard(lang: str) -> InlineKeyboardMarkup:
-def dashboard_keyboard(lang: str) -> InlineKeyboardMarkup:
     # Full 14-item menu — restored by owner order (30 Nov 13:05, screenshot):
     # all options back, to be made professional/advanced.
     buttons = [
