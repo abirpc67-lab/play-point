@@ -42,6 +42,16 @@ def money_str(value: Decimal | None) -> str:
     return f"{Decimal(value):,.2f}"
 
 
+def qty_str(value: Decimal | str | None) -> str:
+    """User-facing quantity: 200, 1000, 1.5 — never 200.0000."""
+    if value is None:
+        return "—"
+    d = Decimal(value)
+    if d == d.to_integral_value():
+        return f"{int(d):,}"
+    return format(d.normalize(), "f")
+
+
 def _suffix(n: int = 6) -> str:
     return "".join(secrets.choice("0123456789") for _ in range(n))
 

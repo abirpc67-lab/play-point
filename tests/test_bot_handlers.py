@@ -677,6 +677,30 @@ async def test_point_sell_custom_amount_connects_to_admin(session, session_facto
     assert "653" in msg.bot.sent[0][1]
 
 
+async def test_qty_str_never_shows_trailing_zeros():
+    from app.utils import qty_str  # noqa: PLC0415
+    from decimal import Decimal
+    assert qty_str(Decimal("1.0000")) == "1"
+    assert qty_str(Decimal("1000.0000")) == "1,000"
+    assert qty_str(Decimal("200.0000")) == "200"
+    assert qty_str(Decimal("1.5000")) == "1.5"
+    assert qty_str(None) == "—"
+
+
+async def test_quantity_prompt_shows_clean_numbers(session, session_factory, fake_state):
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    product = await products_svc.create_product(session, "🇺🇸 USA Play Credit", "play_credit")
+    await products_svc.set_price(session, product.id, sell_rate="60.00")
+    cb = FakeCallback(f"sell:prod:{product.id}", user_id=655)
+    await sell_h.cb_sell_product(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text = cb.message.edited[0][0]
+    assert "(min 1 – max 1,000)" in text
+    assert "1.0000" not in text
+
+
 async def test_all_dashboard_buttons_exist():
     from app.bot.keyboards import dashboard_keyboard  # noqa: PLC0415
     kb = dashboard_keyboard("en")

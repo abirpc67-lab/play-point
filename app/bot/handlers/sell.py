@@ -28,7 +28,7 @@ from app.models import Product, SupportTicket
 from app.security import ValidationError
 from app.services import orders as orders_svc
 from app.services import products as products_svc
-from app.utils import is_valid_quantity, money_str
+from app.utils import is_valid_quantity, money_str, qty_str
 
 router = Router()
 
@@ -197,7 +197,7 @@ async def cb_sell_product(
     await answer_or_edit(
         callback,
         f"{product.name}\n"
-        + t("enter_quantity", lang, min_q=price.min_qty, max_q=price.max_qty),
+        + t("enter_quantity", lang, min_q=qty_str(price.min_qty), max_q=qty_str(price.max_qty)),
         back_home_keyboard(lang),
     )
 
@@ -211,13 +211,13 @@ async def sell_quantity(message: Message, lang: str, state: FSMContext):
         return
     if quantity < Decimal(data["min_qty"]) or quantity > Decimal(data["max_qty"]):
         await message.answer(
-            t("enter_quantity", lang, min_q=data["min_qty"], max_q=data["max_qty"])
+            t("enter_quantity", lang, min_q=qty_str(data["min_qty"]), max_q=qty_str(data["max_qty"]))
         )
         return
     payout = quantity * Decimal(data["rate"])
     await state.update_data(quantity=str(quantity), payout=str(payout))
     await message.answer(
-        t("sell_estimated", lang, payout=money_str(payout), rate=data["rate"]),
+        t("sell_estimated", lang, payout=money_str(payout), rate=money_str(Decimal(data["rate"]))),
         reply_markup=confirm_cancel_keyboard(lang, "sell:confirm"),
     )
 
