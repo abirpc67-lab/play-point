@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from functools import lru_cache
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -53,6 +54,21 @@ class Settings:
     default_language: str = field(
         default_factory=lambda: os.getenv("DEFAULT_LANGUAGE", "en")
     )
+    proof_dir: str = field(default_factory=lambda: os.getenv("PROOF_DIR", ""))
+
+    @property
+    def proof_directory(self) -> "Path":
+        """Where payment screenshots live. PROOF_DIR wins; otherwise the
+        ``proofs`` folder next to the SQLite file (``/data/proofs`` on
+        Render), falling back to ``./data/proofs`` for Postgres."""
+        if self.proof_dir:
+            return Path(self.proof_dir)
+        url = self.database_url
+        if url.startswith("sqlite"):
+            path_part = url.split("sqlite+aiosqlite:///")[-1].split("?")[0]
+            if path_part and path_part != ":memory:":
+                return Path(path_part).parent / "proofs"
+        return Path("data/proofs")
 
     @property
     def force_join_chat_ids(self) -> list[int]:

@@ -44,13 +44,14 @@
     }
 
     /* Live client-side filter for list tables (complements server search). */
-    var tableFilter = document.getElementById("table-filter");
-    var table = document.getElementById("pp-table");
-    var count = document.getElementById("filter-count");
-    if (tableFilter && table) {
+    function wireTableFilter(inputId, tableId, countId) {
+      var input = document.getElementById(inputId);
+      var table = document.getElementById(tableId);
+      var count = document.getElementById(countId);
+      if (!input || !table) return;
       var rows = Array.prototype.slice.call(table.querySelectorAll("tbody tr"));
-      tableFilter.addEventListener("input", function () {
-        var q = tableFilter.value.trim().toLowerCase();
+      input.addEventListener("input", function () {
+        var q = input.value.trim().toLowerCase();
         var visible = 0;
         rows.forEach(function (row) {
           var show = !q || row.textContent.toLowerCase().indexOf(q) !== -1;
@@ -60,6 +61,8 @@
         if (count) count.textContent = visible + " / " + rows.length + " shown";
       });
     }
+    wireTableFilter("table-filter", "pp-table", "filter-count");
+    wireTableFilter("table-filter-2", "pp-table-2", "filter-count-2");
 
     /* Colour status words inside plain table cells as badges. */
     var STATUSES = ["pending", "under_review", "completed", "cancelled", "rejected", "approved", "active", "suspended"];

@@ -22,6 +22,28 @@ async def notify_admins(bot, text: str, reply_markup: InlineKeyboardMarkup | Non
             pass
 
 
+async def notify_admins_with_photo(
+    bot, photo_path, caption: str, reply_markup: InlineKeyboardMarkup | None = None,
+) -> None:
+    """DM every admin the payment screenshot + caption. Falls back to a
+    plain text DM when the photo cannot be sent (missing file, or a bot
+    object without send_photo, as in tests) — the notification must never
+    break the order that triggered it."""
+    from aiogram.types import FSInputFile  # noqa: PLC0415
+
+    for admin_id in get_settings().admin_ids:
+        try:
+            await bot.send_photo(
+                admin_id, FSInputFile(str(photo_path)),
+                caption=caption, reply_markup=reply_markup,
+            )
+        except Exception:
+            try:
+                await bot.send_message(admin_id, caption, reply_markup=reply_markup)
+            except Exception:
+                pass
+
+
 def user_dm_url(username: str | None, telegram_id: int) -> str:
     """Link that opens a DM with a user: t.me/<username> when they have one,
     otherwise the tg:// deep link by Telegram ID."""

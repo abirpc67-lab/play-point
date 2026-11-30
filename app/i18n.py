@@ -104,6 +104,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "💳 Pay {amount} BDT via {method} ({account}).\n\nThen send your 8-10 character payment transaction ID here:",
         "bn": "💳 {method} ({account}) দিয়ে {amount} BDT পাঠান।\n\nতারপর আপনার ৮–১০ অক্ষরের পেমেন্ট ট্রানজাকশন আইডি এখানে পাঠান:",
     },
+    "enter_payment_screenshot": {
+        "en": "📷 Thanks! Now send a screenshot of your payment (the bKash/Nagad confirmation screen) — your order will be created once the screenshot arrives.",
+        "bn": "📷 ধন্যবাদ! এখন আপনার পেমেন্টের স্ক্রিনশট পাঠান (bKash/Nagad কনফার্মেশন স্ক্রিন) — স্ক্রিনশট পেলেই আপনার অর্ডার তৈরি হবে।",
+    },
+    "invalid_screenshot": {
+        "en": "❌ Please send a screenshot photo of your payment (not text).",
+        "bn": "❌ আপনার পেমেন্টের স্ক্রিনশট ছবি পাঠান (লেখা নয়)।",
+    },
     "order_created": {
         "en": "✅ Order created!\n🆔 Order ID: {order_id}\n💰 Total: {amount} BDT\n📌 Status: Pending\n\nThe admin will verify your payment and update the status.",
         "bn": "✅ অর্ডার তৈরি হয়েছে!\n🆔 অর্ডার আইডি: {order_id}\n💰 মোট: {amount} BDT\n📌 স্ট্যাটাস: Pending\n\nঅ্যাডমিন আপনার পেমেন্ট যাচাই করে স্ট্যাটাস জানাবেন।",

@@ -6,6 +6,7 @@ Prices come from the admin-configured product prices; nothing is hard-coded.
 from __future__ import annotations
 
 from decimal import Decimal
+from pathlib import Path
 
 from aiogram import F, Router
 from aiogram.filters import StateFilter
@@ -13,7 +14,11 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from app.bot.handlers.common import answer_or_edit, notify_admins, user_dm_url
+from app.bot.handlers.common import (
+    answer_or_edit,
+    notify_admins_with_photo,
+    user_dm_url,
+)
 from app.bot.keyboards import (
     admin_order_keyboard,
     back_home_keyboard,
@@ -25,11 +30,12 @@ from app.bot.keyboards import (
     payment_method_keyboard,
 )
 from app.i18n import t
-from app.models import Category, PaymentMethod, Product
+from app.models import Category, Order, PaymentMethod, Product
 from app.security import ValidationError
 from app.services import orders as orders_svc
 from app.services import payments as payments_svc
 from app.services import products as products_svc
+from app.services import proofs as proofs_svc
 from app.utils import is_valid_quantity, money_str, qty_str
 
 router = Router()
@@ -39,6 +45,7 @@ class BuyStates(StatesGroup):
     quantity = State()
     method = State()
     reference = State()
+    screenshot = State()
 
 
 def _is_accounts_category(category: Category | None) -> bool:
@@ -49,6 +56,9 @@ def _is_accounts_category(category: Category | None) -> bool:
 
 @router.callback_query(F.data == "menu:buy")
 async def cb_buy_menu(callback: CallbackQuery, lang: str, session_factory, state: FSMContext):
+    # Dropping out of a buy flow abandons any unconfirmed screenshot.
+    data = await state.get_data()
+    proofs_svc.discard_proof(data.get("proof_tmp"))
     await state.clear()
     async with session_factory() as session:
         categories = await products_svc.list_categories(session, kind="buy")
@@ -180,12 +190,30 @@ async def buy_reference(message: Message, lang: str, state: FSMContext):
         )
         return
     await state.update_data(reference=reference)
+    await state.set_state(BuyStates.screenshot)
+    await message.answer(t("enter_payment_screenshot", lang))
+
+
+@router.message(BuyStates.screenshot)
+async def buy_screenshot(message: Message, lang: str, state: FSMContext):
+    # The order is created ONLY after the screenshot arrives (owner order
+    # 30 Nov 22:28). Anything that is not a photo gets a re-prompt.
+    if proofs_svc.pick_photo(message) is None:
+        await message.answer(t("invalid_screenshot", lang))
+        return
     data = await state.get_data()
+    proofs_svc.discard_proof(data.get("proof_tmp"))
+    try:
+        tmp_path = await proofs_svc.download_proof(message.bot, message)
+    except Exception:
+        await message.answer(t("invalid_screenshot", lang))
+        return
+    await state.update_data(proof_tmp=str(tmp_path))
     total = Decimal(data["quantity"]) * Decimal(data["unit_price"])
     await message.answer(
         t(
             "order_summary", lang,
-            quantity=data["quantity"], total=money_str(total), reference=reference,
+            quantity=data["quantity"], total=money_str(total), reference=data["reference"],
         ),
         reply_markup=confirm_cancel_keyboard(lang, "buy:confirm"),
     )
@@ -197,8 +225,9 @@ async def cb_buy_confirm(
 ):
     data = await state.get_data()
     # Same stale-button guard as the sell confirm: FSM state is in-memory,
-    # so a Confirm tapped after a restart must fail gracefully.
-    if not all(k in data for k in ("product_id", "quantity", "method_id", "reference")):
+    # so a Confirm tapped after a restart must fail gracefully. The
+    # screenshot is mandatory — no proof_tmp means the photo never came.
+    if not all(k in data for k in ("product_id", "quantity", "method_id", "reference", "proof_tmp")):
         await state.clear()
         await answer_or_edit(callback, t("session_expired", lang), home_keyboard(lang))
         return
@@ -216,9 +245,23 @@ async def cb_buy_confirm(
             if product is not None:
                 product_name = product.name
     except (ValidationError, orders_svc.DuplicateOrderError) as exc:
+        proofs_svc.discard_proof(data.get("proof_tmp"))
         await state.clear()
         await answer_or_edit(callback, f"❌ {exc}", home_keyboard(lang))
         return
+    # The order exists now — move the screenshot to its final name and
+    # record it. If the rename fails, keep the temp filename as the proof
+    # so the screenshot is never silently lost.
+    proof_name = Path(data["proof_tmp"]).name
+    try:
+        proof_name = proofs_svc.finalize_proof(data["proof_tmp"], "order", order.id)
+    except Exception:
+        pass
+    async with session_factory() as session:
+        db_order = await session.get(Order, order.id)
+        if db_order is not None:
+            db_order.payment_proof_path = proof_name
+            await session.commit()
     await state.clear()
     await answer_or_edit(
         callback,
@@ -229,7 +272,8 @@ async def cb_buy_confirm(
         ),
     )
     # The admin gets a DM for every new order — order ID, buyer, product,
-    # quantity, total and status, with Approve/Reject right in the DM.
+    # quantity, total and status, with Approve/Reject right in the DM,
+    # plus the payment screenshot photo.
     name = db_user.first_name or db_user.username or "-"
     admin_text = (
         "🛒 New buy order!\n"
@@ -238,10 +282,11 @@ async def cb_buy_confirm(
         f"📦 Product: {product_name}\n"
         f"🔢 Quantity: {qty_str(data['quantity'])}\n"
         f"💰 Total: {money_str(order.total_amount)} BDT\n"
-        "📌 Status: Pending"
+        "📌 Status: Pending\n"
+        "📷 Payment screenshot attached."
     )
-    await notify_admins(
-        callback.bot, admin_text,
+    await notify_admins_with_photo(
+        callback.bot, proofs_svc.proof_dir() / proof_name, admin_text,
         reply_markup=admin_order_keyboard(
             order.id,
             dm_url=user_dm_url(db_user.username, db_user.telegram_id),

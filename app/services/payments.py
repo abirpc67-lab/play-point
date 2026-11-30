@@ -45,7 +45,8 @@ async def create_payment_method(
 
 
 async def create_deposit_request(
-    session, user: User, payment_method_id: int, amount, reference: str
+    session, user: User, payment_method_id: int, amount, reference: str,
+    payment_proof_path: str | None = None,
 ) -> DepositRequest:
     await require_active(user)
     amount = to_decimal(amount)
@@ -57,6 +58,7 @@ async def create_deposit_request(
     deposit = DepositRequest(
         user_id=user.id, payment_method_id=method.id,
         amount=amount, payment_reference=(reference or "").strip() or None,
+        payment_proof_path=payment_proof_path,
     )
     session.add(deposit)
     session.add(PaymentSubmission(

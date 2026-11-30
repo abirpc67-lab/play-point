@@ -1,18 +1,27 @@
 """PLAY POINT — wallet: view, deposit requests, withdrawal requests."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from aiogram import F, Router
 from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from app.bot.handlers.common import answer_or_edit
-from app.bot.keyboards import back_home_keyboard, home_keyboard, payment_method_keyboard, wallet_keyboard
+from app.bot.handlers.common import answer_or_edit, notify_admins_with_photo
+from app.bot.keyboards import (
+    admin_request_keyboard,
+    back_home_keyboard,
+    home_keyboard,
+    payment_method_keyboard,
+    wallet_keyboard,
+)
 from app.i18n import t
-from app.models import PaymentMethod
+from app.models import DepositRequest, PaymentMethod
 from app.security import ValidationError, validate_reference
 from app.services import payments as payments_svc
+from app.services import proofs as proofs_svc
 from app.services import wallet as wallet_svc
 from app.services.users import InsufficientFundsError
 from app.utils import is_valid_amount, money_str
@@ -24,6 +33,7 @@ class DepositStates(StatesGroup):
     method = State()
     amount = State()
     reference = State()
+    screenshot = State()
 
 
 class WithdrawStates(StatesGroup):
@@ -49,6 +59,8 @@ async def cb_wallet(callback: CallbackQuery, db_user, lang: str, session_factory
 
 @router.callback_query(F.data == "wallet:deposit")
 async def cb_deposit_start(callback: CallbackQuery, lang: str, session_factory, state: FSMContext):
+    data = await state.get_data()
+    proofs_svc.discard_proof(data.get("proof_tmp"))
     await state.set_state(DepositStates.method)
     async with session_factory() as session:
         methods = await payments_svc.list_payment_methods(session)
@@ -90,9 +102,8 @@ async def deposit_amount(message: Message, lang: str, state: FSMContext, session
 
 @router.message(DepositStates.reference)
 async def deposit_reference(
-    message: Message, db_user, lang: str, session_factory, state: FSMContext,
+    message: Message, lang: str, state: FSMContext,
 ):
-    data = await state.get_data()
     try:
         reference = validate_reference(message.text or "")
     except ValidationError:
@@ -103,21 +114,73 @@ async def deposit_reference(
                      "ট্রানজাকশন আইডি পাঠান (অক্ষর + সংখ্যা)।")
         )
         return
+    await state.update_data(reference=reference)
+    await state.set_state(DepositStates.screenshot)
+    await message.answer(t("enter_payment_screenshot", lang))
+
+
+@router.message(DepositStates.screenshot)
+async def deposit_screenshot(
+    message: Message, db_user, lang: str, session_factory, state: FSMContext,
+):
+    # The deposit is created ONLY after the screenshot arrives (owner
+    # order 30 Nov 22:28). Anything that is not a photo gets a re-prompt.
+    if proofs_svc.pick_photo(message) is None:
+        await message.answer(t("invalid_screenshot", lang))
+        return
+    data = await state.get_data()
+    proofs_svc.discard_proof(data.get("proof_tmp"))
+    try:
+        tmp_path = await proofs_svc.download_proof(message.bot, message)
+    except Exception:
+        await message.answer(t("invalid_screenshot", lang))
+        return
     try:
         async with session_factory() as session:
             deposit = await payments_svc.create_deposit_request(
                 session, db_user, int(data["method_id"]),
-                amount=data["amount"], reference=reference,
+                amount=data["amount"], reference=data["reference"],
             )
             method = await session.get(PaymentMethod, int(data["method_id"]))
     except ValidationError as exc:
+        proofs_svc.discard_proof(tmp_path)
         await state.clear()
         await message.answer(f"❌ {exc}", reply_markup=home_keyboard(lang))
         return
+    # The deposit exists now — move the screenshot to its final name and
+    # record it (same fallback as buy orders: keep the temp filename
+    # rather than silently losing the screenshot).
+    proof_name = Path(tmp_path).name
+    try:
+        proof_name = proofs_svc.finalize_proof(tmp_path, "deposit", deposit.id)
+    except Exception:
+        pass
+    async with session_factory() as session:
+        db_deposit = await session.get(DepositRequest, deposit.id)
+        if db_deposit is not None:
+            db_deposit.payment_proof_path = proof_name
+            await session.commit()
     await state.clear()
     await message.answer(
         t("deposit_created", lang, amount=money_str(deposit.amount), method=method.name),
         reply_markup=home_keyboard(lang),
+    )
+    # The admin gets a DM for every new deposit — user, amount, method,
+    # reference and status, with Approve/Reject right in the DM, plus the
+    # payment screenshot photo.
+    name = db_user.first_name or db_user.username or "-"
+    admin_text = (
+        "💰 New deposit request!\n"
+        f"👤 User: {name} (@{db_user.username or '-'})\n"
+        f"💰 Amount: {money_str(deposit.amount)} BDT\n"
+        f"💳 Method: {method.name}\n"
+        f"🧾 Reference: {deposit.payment_reference or '-'}\n"
+        "📌 Status: Pending\n"
+        "📷 Payment screenshot attached."
+    )
+    await notify_admins_with_photo(
+        message.bot, proofs_svc.proof_dir() / proof_name, admin_text,
+        reply_markup=admin_request_keyboard("dep", deposit.id),
     )
 
 

@@ -292,6 +292,10 @@ class Order(Base, TimestampMixin):
         ForeignKey("payment_methods.id")
     )
     payment_reference: Mapped[str | None] = mapped_column(String(128))
+    payment_proof_path: Mapped[str | None] = mapped_column(String(512))
+    # Filename of the payment screenshot in the proofs dir, e.g.
+    # "order_12.jpg" (owner order 30 Nov 22:28 — screenshot is mandatory
+    # for buy orders; NULL for sell orders and pre-screenshot orders).
     admin_note: Mapped[str | None] = mapped_column(Text)
     coupon_code: Mapped[str | None] = mapped_column(String(32))
 
@@ -368,6 +372,10 @@ class DepositRequest(Base, TimestampMixin):
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
     payment_reference: Mapped[str | None] = mapped_column(String(128))
+    payment_proof_path: Mapped[str | None] = mapped_column(String(512))
+    # Filename of the payment screenshot in the proofs dir, e.g.
+    # "deposit_7.jpg" (owner order 30 Nov 22:28 — screenshot is mandatory
+    # for deposits; NULL for pre-screenshot requests).
     status: Mapped[str] = mapped_column(
         String(16), default="pending", nullable=False
     )  # pending | approved | rejected

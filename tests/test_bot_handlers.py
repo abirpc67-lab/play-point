@@ -40,6 +40,9 @@ class FakeMessage:
         self.from_user = SimpleNamespace(id=user_id, username="tester", first_name="Tester")
         self.sent: list = []
         self.edited: list = []
+        self.photo = None
+        self.document = None
+        self.bot = None
 
     async def answer(self, text, reply_markup=None, **kwargs):
         self.sent.append((text, reply_markup))
@@ -1081,10 +1084,11 @@ async def test_user_dm_url_falls_back_to_id_link():
     assert user_dm_url("", 658) == "tg://user?id=658"
 
 
-async def test_new_buy_order_dms_admin_with_amount_status_and_id(session, session_factory, fake_state):
+async def test_new_buy_order_dms_admin_with_amount_status_and_id(session, session_factory, fake_state, tmp_path, monkeypatch):
     from app.bot.handlers import buy as buy_h  # noqa: PLC0415
     from app.services import payments as payments_svc  # noqa: PLC0415
     from app.services import products as products_svc  # noqa: PLC0415
+    from app.services import proofs as proofs_svc  # noqa: PLC0415
     from tests.conftest import make_user  # noqa: PLC0415
     product = await products_svc.create_product(session, "Test Pack", "buy")
     await products_svc.set_price(session, product.id, buy_price="500.00")
@@ -1101,9 +1105,15 @@ async def test_new_buy_order_dms_admin_with_amount_status_and_id(session, sessio
             self.sent.append((chat_id, text, reply_markup))
 
     user = await make_user(session, telegram_id=659, username="buyer1")
+    # The confirm step now requires the screenshot the buyer sent in the
+    # previous step: a real temp proof file in the (monkeypatched) proof dir.
+    monkeypatch.setattr(proofs_svc, "proof_dir", lambda: tmp_path)
+    tmp_proof = tmp_path / "tmp_fake.jpg"
+    tmp_proof.write_bytes(b"fake-jpeg-bytes")
     fake_state.data = {
         "product_id": str(product.id), "quantity": "2",
         "method_id": str(method.id), "reference": "TRX123",
+        "proof_tmp": str(tmp_proof),
     }
     cb = FakeCallback("buy:confirm", user_id=659, bot=FakeBotSend())
     await buy_h.cb_buy_confirm(
@@ -1132,6 +1142,13 @@ async def test_new_buy_order_dms_admin_with_amount_status_and_id(session, sessio
     dm = [b for b in buttons if b.url]
     assert dm and dm[0].text == "💬 DM Buyer"
     assert dm[0].url == "https://t.me/buyer1"
+    # The screenshot was finalized to order_<id>.jpg and recorded on the order.
+    from sqlalchemy import select as _select  # noqa: PLC0415
+    from app.models import Order as _Order  # noqa: PLC0415
+    created = (await session.execute(_select(_Order).where(_Order.user_id == user.id))).scalars().first()
+    assert created is not None and created.payment_proof_path == f"order_{created.id}.jpg"
+    assert (tmp_path / f"order_{created.id}.jpg").is_file()
+    assert not tmp_proof.exists()
 
 
 async def test_stale_sell_confirm_after_restart_replies_gracefully(session, session_factory, fake_state):

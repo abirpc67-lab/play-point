@@ -127,19 +127,29 @@ async def require_permission(session, telegram_id: int, code: str) -> None:
         raise PermissionDeniedError(f"missing permission: {code}")
 
 
-async def grant_role(session, admin_telegram_id: int, role_name: str) -> Admin:
+async def grant_role(
+    session, target_telegram_id: int, role_name: str, granted_by: int | None = None,
+) -> Admin:
+    """Grant a role to a Telegram user, creating the user row first when
+    it does not exist yet (owner order 30 Nov 22:28 — the old code raised
+    'user not found', which surfaced on the web dashboard as an Internal
+    Server Error when granting a role to someone who had never started
+    the bot). The new user row mirrors the bootstrap pattern; the admin
+    row records who granted it."""
     if role_name not in ROLE_NAMES:
         raise ValidationError(f"unknown role: {role_name}")
     user = (await session.execute(
-        select(User).where(User.telegram_id == admin_telegram_id)
+        select(User).where(User.telegram_id == target_telegram_id)
     )).scalar_one_or_none()
     if user is None:
-        raise ValidationError("user not found")
+        user = User(telegram_id=target_telegram_id, status="active")
+        session.add(user)
+        await session.flush()
     admin = (await session.execute(
         select(Admin).where(Admin.user_id == user.id)
     )).scalar_one_or_none()
     if admin is None:
-        admin = Admin(user_id=user.id)
+        admin = Admin(user_id=user.id, added_by=granted_by if granted_by is not None else target_telegram_id)
         session.add(admin)
         await session.flush()
     role = (await session.execute(

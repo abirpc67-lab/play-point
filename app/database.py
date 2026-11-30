@@ -70,6 +70,35 @@ async def get_session() -> AsyncIterator[AsyncSession]:
         yield session
 
 
+async def ensure_payment_proof_columns(engine: AsyncEngine | None = None) -> None:
+    """Add the payment-proof columns if an existing database lacks them.
+
+    The Render database was built by ``create_all`` (no alembic_version
+    table), so migrations never run there — this idempotent check is what
+    actually adds the columns on deploy. Runs on every startup; a no-op
+    when the columns already exist (fresh DBs get them from create_all).
+    """
+    eng = engine or get_engine()
+    columns = (("orders", "payment_proof_path"), ("deposit_requests", "payment_proof_path"))
+    async with eng.begin() as conn:
+        if eng.dialect.name == "sqlite":
+            for table, column in columns:
+                rows = await conn.execute(text(f"PRAGMA table_info({table})"))
+                if column not in {row[1] for row in rows}:
+                    await conn.execute(
+                        text(f"ALTER TABLE {table} ADD COLUMN {column} VARCHAR(512)")
+                    )
+                    logger.info("Added missing column %s.%s", table, column)
+        else:
+            for table, column in columns:
+                await conn.execute(
+                    text(
+                        f"ALTER TABLE {table} ADD COLUMN "
+                        f"IF NOT EXISTS {column} VARCHAR(512)"
+                    )
+                )
+
+
 async def init_db(engine: AsyncEngine | None = None) -> None:
     """Create all tables (if missing) and ensure the system-settings row."""
     from app.models import SystemSetting  # noqa: PLC0415 — avoid circular import
@@ -90,6 +119,7 @@ async def init_db(engine: AsyncEngine | None = None) -> None:
                 "BEFORE DELETE ON wallet_ledger BEGIN "
                 "SELECT RAISE(ABORT, 'wallet_ledger is immutable'); END"
             ))
+    await ensure_payment_proof_columns(eng)
     async with async_sessionmaker(eng, expire_on_commit=False)() as session:
         result = await session.execute(select(SystemSetting).limit(1))
         if result.scalar_one_or_none() is None:

@@ -199,3 +199,70 @@ button:hover, .btn:hover { background: var(--accent-dark); text-decoration: none
   .card-value { font-size: 19px; }
   .status-row { grid-template-columns: 84px 1fr 36px; }
 }
+
+/* ---------- error banner / payment proof ---------- */
+.error-banner {
+  background: rgba(239, 68, 68, .14);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  font-weight: 600;
+  font-size: 14px;
+  margin: 0 0 16px;
+}
+.proof-img {
+  display: block;
+  max-width: 560px;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+/* ---------- approve / reject: big thumb-friendly buttons ---------- */
+/* The second form in the actions row is always the Reject action. */
+.actions form:nth-of-type(2) button { background: var(--danger); }
+.actions form:nth-of-type(2) button:hover { background: #dc2626; }
+
+/* ---------- mobile-first (phone dashboard) ---------- */
+@media (max-width: 640px) {
+  .content { padding: 14px; }
+  h1 { font-size: 22px; }
+  /* 16px text on inputs/buttons prevents iOS auto-zoom on focus. */
+  input, textarea, select, button, .btn { font-size: 16px; }
+  .form { max-width: 100%; }
+  .form button, .searchbar button { min-height: 48px; width: 100%; }
+  .searchbar { max-width: 100%; }
+  .filterbar input[type="search"] { max-width: 100%; }
+  /* Approve / Reject fill the row — easy thumb targets. */
+  .actions { flex-wrap: wrap; }
+  .actions form { flex: 1 1 140px; }
+  .actions button, .actions .btn { min-height: 48px; width: 100%; font-size: 16px; }
+  .login-box { padding: 24px 20px; }
+  /* Key lists become stacked cards — no wide-table horizontal scroll. */
+  .table-wrap { overflow-x: visible; border: none; background: transparent; box-shadow: none; }
+  table#pp-table thead, table#pp-table-2 thead { display: none; }
+  table#pp-table, table#pp-table-2 { background: transparent; }
+  table#pp-table tbody tr, table#pp-table-2 tbody tr { display: block; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 12px; padding: 4px 0; }
+  table#pp-table tbody tr:hover, table#pp-table-2 tbody tr:hover { background: var(--surface); }
+  table#pp-table td, table#pp-table-2 td { display: block; border-bottom: 1px solid var(--border); padding: 8px 12px; }
+  table#pp-table td:last-child, table#pp-table-2 td:last-child { border-bottom: none; }
+  table#pp-table td::before, table#pp-table-2 td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: var(--muted);
+    margin-bottom: 2px;
+  }
+  table#pp-table td[colspan]::before, table#pp-table-2 td[colspan]::before { display: none; }
+  /* Detail (kv) rows stack: label above value. */
+  table.kv th { display: block; width: 100%; border-bottom: none; padding: 8px 12px 0; background: transparent; }
+  table.kv td { display: block; padding: 2px 12px 10px; }
+  /* Proof image: full width, tap-to-open stays a plain link. */
+  .proof-img { max-width: 100%; }
+}
