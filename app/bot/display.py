@@ -29,6 +29,7 @@ _LABELS: dict[str, dict[str, tuple[str, str]]] = {
         "gpc": ("GPC", "GPC"),
         "coupon": ("Discount Coupon", "ডিসকাউন্ট কুপন"),
         "playpass_offer": ("PlayPass Offer", "PlayPass Offer"),
+        "point_sell": ("Point Sell", "Point Sell"),
     },
     "txn_kind": {
         "deposit": ("Deposit", "ডিপোজিট"),

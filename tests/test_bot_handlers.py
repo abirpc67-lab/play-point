@@ -535,6 +535,78 @@ async def test_stale_quick_sell_button_opens_playpass(session_factory, fake_stat
     assert "Quick Sell" not in text
 
 
+async def test_sell_menu_has_play_credit_and_point_sell():
+    from app.bot.keyboards import sell_category_keyboard  # noqa: PLC0415
+    kb = sell_category_keyboard("en")
+    buttons = [(b.text, b.callback_data) for row in kb.inline_keyboard for b in row]
+    assert ("🎮 Play Credit", "sell:cat:play_credit") in buttons
+    assert ("🪙 Point Sell", "sell:cat:point_sell") in buttons
+
+
+async def test_point_sell_category_lists_ten_packages(session, session_factory, fake_state):
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    for size in (200, 400, 600, 800, 1000, 1200, 1400, 1600, 1800, 2000):
+        product = await products_svc.create_product(session, f"{size} Points", "point_sell")
+        await products_svc.set_price(
+            session, product.id, sell_rate=None, min_qty=str(size), max_qty=str(size),
+        )
+    cb = FakeCallback("sell:cat:point_sell", user_id=650)
+    await sell_h.cb_sell_category(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text, markup = cb.message.edited[0]
+    assert "Choose a package:" in text
+    assert "country" not in text.lower()
+    labels = [b.text for row in markup.inline_keyboard for b in row]
+    assert "200 Points" in labels and "2000 Points" in labels
+    assert len([label for label in labels if label.endswith("Points")]) == 10
+
+
+async def test_point_sell_tap_goes_straight_to_confirm(session, session_factory, fake_state):
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    from tests.conftest import make_user  # noqa: PLC0415
+    product = await products_svc.create_product(session, "200 Points", "point_sell")
+    await products_svc.set_price(
+        session, product.id, sell_rate="5.00", min_qty="200", max_qty="200",
+    )
+    cb = FakeCallback(f"sell:prod:{product.id}", user_id=651)
+    await sell_h.cb_sell_product(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text, markup = cb.message.edited[0]
+    # No quantity prompt — the package size IS the quantity.
+    assert "200 Points" in text
+    assert "Estimated payout: 1,000.00 BDT" in text
+    assert "quantity" not in text.lower()
+    from decimal import Decimal  # noqa: PLC0415
+    assert Decimal(fake_state.data["quantity"]) == Decimal("200")
+    assert fake_state.state is None  # never entered the quantity state
+    user = await make_user(session, telegram_id=651)
+    cb2 = FakeCallback("sell:confirm", user_id=651)
+    await sell_h.cb_sell_confirm(
+        cb2, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    confirm_text = cb2.message.edited[0][0]
+    assert "Sell order created" in confirm_text
+    assert "Payout: 1,000.00 BDT" in confirm_text
+
+
+async def test_point_sell_tap_without_rate_shows_not_configured(session, session_factory, fake_state):
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    product = await products_svc.create_product(session, "400 Points", "point_sell")
+    await products_svc.set_price(
+        session, product.id, sell_rate=None, min_qty="400", max_qty="400",
+    )
+    cb = FakeCallback(f"sell:prod:{product.id}", user_id=652)
+    await sell_h.cb_sell_product(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    assert "Not configured yet" in cb.message.edited[0][0]
+
+
 async def test_all_dashboard_buttons_exist():
     from app.bot.keyboards import dashboard_keyboard  # noqa: PLC0415
     kb = dashboard_keyboard("en")

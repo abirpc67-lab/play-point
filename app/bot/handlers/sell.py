@@ -124,9 +124,13 @@ async def cb_sell_category(
     if not products:
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
         return
+    if category == "point_sell":
+        title = "🪙 " + t("choose_package", lang)
+    else:
+        title = "🎮 " + ("Choose the country:" if lang == "en" else "দেশ বেছে নিন:")
     await answer_or_edit(
         callback,
-        "🎮 " + ("Choose the country:" if lang == "en" else "দেশ বেছে নিন:"),
+        title,
         sell_country_keyboard(lang, products, kind),
     )
 
@@ -155,6 +159,19 @@ async def cb_sell_product(
         min_qty=str(price.min_qty),
         max_qty=str(price.max_qty),
     )
+    if product.kind == "point_sell":
+        # Fixed packages (200/400/... Points) — the package size IS the
+        # quantity, so skip the quantity prompt and go to confirm directly.
+        quantity = price.min_qty
+        payout = quantity * price.sell_rate
+        await state.update_data(quantity=str(quantity), payout=str(payout))
+        await answer_or_edit(
+            callback,
+            f"🪙 {product.name}\n"
+            + t("sell_estimated", lang, payout=money_str(payout), rate=str(price.sell_rate)),
+            confirm_cancel_keyboard(lang, "sell:confirm"),
+        )
+        return
     await state.set_state(SellStates.quantity)
     await answer_or_edit(
         callback,

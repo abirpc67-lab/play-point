@@ -116,10 +116,14 @@ def buy_category_keyboard(lang: str, categories: list) -> InlineKeyboardMarkup:
 
 
 def sell_category_keyboard(lang: str) -> InlineKeyboardMarkup:
-    # Only Play Credit — GPC is the same thing, removed by owner order.
+    # Play Credit + Point Sell — owner order 30 Nov 15:46.
+    # GPC is the same thing as Play Credit, removed by owner order.
     return InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(text="🎮 Play Credit", callback_data="sell:cat:play_credit"),
+        ],
+        [
+            InlineKeyboardButton(text="🪙 Point Sell", callback_data="sell:cat:point_sell"),
         ],
         [
             InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),

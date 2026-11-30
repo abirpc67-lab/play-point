@@ -1,7 +1,10 @@
 # PLAY POINT — Draft rates & prices (NOT applied, approval needed)
 
 Prepared: 2026-11-30 ~13:45 Dhaka; UPDATED ~14:40 Dhaka with the Discount
-Coupon Sell section (6 coupons, ids 33–38). Status: DRAFT ONLY — nothing was written to the bot DB.
+Coupon Sell section (6 coupons, ids 33–38); UPDATED ~15:40 Dhaka with the
+PlayPass Offers section (2 Roblox offers, ids 39–40) + coupon renames
+("95% $4" / "95% $10", "Coupon" dropped 15:30 Dhaka). Status: DRAFT ONLY —
+nothing was written to the bot DB.
 The bot currently shows "Not configured yet" for every Sell country and both Buy
 categories, because `product_prices.sell_rate` / `buy_price` are NULL for all 32
 products (verified in `data/play_point.db` 2026-11-30 13:44 Dhaka), and the two Buy
@@ -74,8 +77,8 @@ to a buyer who can use it:
 | $2 Coupon | 34 | **140** |
 | $3 Coupon | 35 | **210** |
 | $4 Coupon | 36 | **280** |
-| 95% $4 Coupon | 37 | **— needs his call** |
-| 95% $10 Coupon | 38 | **— needs his call** |
+| 95% $4 | 37 | **— needs his call** |
+| 95% $10 | 38 | **— needs his call** |
 
 ⚠️ The two "95%" coupons have NO draft price: it is unclear what "95%" means
 (95% off up to $4 / $10? or a $4 / $10 coupon sold at 95% of face?). If it
@@ -84,13 +87,31 @@ but do NOT apply those numbers until he confirms what the coupons are.
 He only needs to say what each 95% coupon is worth in BDT (or what it does),
 and the table is complete.
 
+## PlayPass Offers (NEW 30 Nov 15:37 Dhaka — menu option added 15:18, offers added 15:37)
+
+2 products in the live DB (kind='playpass_offer', Category "PlayPass Offers",
+ids 39–40, `sell_rate` NULL — verified 2026-11-30 ~15:40 Dhaka). Tapping
+either shows "Not configured yet" (verified live 15:38 Dhaka).
+
+| Offer | Product id | Draft sell_rate (BDT) |
+|---|---|---|
+| Roblox 80% $5 Offer | 39 | **— needs his call** |
+| Roblox 80% $5 with $1 | 40 | **— needs his call** |
+
+⚠️ NO draft price: it is unclear what "80%" means — same ambiguity as the
+95% coupons. Suggested reading (do NOT apply until he confirms): if 80% is
+the payout rate on face value, $5 → $4 ≈ **৳400** (at the ৳100/$1 anchor) and
+"$5 with $1" ($6 face) → $4.80 ≈ **৳480**. He only needs to say what each
+offer pays out in BDT (or what "80%" means), and the table is complete.
+
 ## How to apply (only after his approval)
 
 1. `UPDATE product_prices SET sell_rate = <rate> WHERE product_id IN (1, 2, 18, 20, 27, 30);`
 2. Create Card Buy products under category_id 3 with `product_prices.buy_price`
    per the table above (min_qty 1, max_qty 1 per package).
 3. `UPDATE product_prices SET sell_rate = <rate> WHERE product_id IN (33, 34, 35, 36);`
-   (coupons 37–38 only after he confirms what the 95% coupons are worth).
+   (coupons 37–38 and PlayPass offers 39–40 only after he confirms what the
+   95% / 80% figures mean).
 4. Restart the bot, then live-test Sell → USA and Buy → Card Buy.
 
 ## Verified alongside this draft (2026-11-30 ~13:42–13:44 Dhaka)
