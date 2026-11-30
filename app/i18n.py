@@ -54,7 +54,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "menu_playpass_sell": {"en": "🎮 PlayPass Offer Sell", "bn": "🎮 PlayPass Offer Sell"},
     "choose_playpass": {"en": "Choose the offer:", "bn": "অফার বেছে নিন:"},
     "menu_free_items": {"en": "🎁 Free Items", "bn": "🎁 ফ্রি আইটেমস"},
-    "choose_free_item": {"en": "🎁 Choose a free item:", "bn": "🎁 ফ্রি আইটেম বেছে নিন:"},
+    "choose_free_item": {"en": "Choose a free item:", "bn": "ফ্রি আইটেম বেছে নিন:"},
     "free_item_proton_vpn": {"en": "🔒 Proton VPN — Free 1 Month", "bn": "🔒 Proton VPN — ১ মাস ফ্রি"},
     "free_item_proton_vpn_detail": {
         "en": "🔒 Proton VPN\n🆓 Free for 1 Month\n\nProton VPN — free for 1 month.\n\nTo get it, message the admin below 👇",
