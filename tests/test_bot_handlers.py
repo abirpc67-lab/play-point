@@ -418,6 +418,29 @@ async def test_playpass_tap_with_price_asks_quantity(session, session_factory, f
     assert fake_state.data["category"] == "playpass_offer"
 
 
+async def test_free_items_menu_lists_proton_vpn(fake_state):
+    from app.bot.handlers import free_items as free_h  # noqa: PLC0415
+    cb = FakeCallback("menu:free_items", user_id=640)
+    await free_h.cb_free_items_menu(cb, lang="en", state=fake_state)
+    text = cb.message.edited[0][0]
+    assert "Choose a free item" in text
+    keyboard = cb.message.edited[0][1]
+    labels = [b.text for row in keyboard.inline_keyboard for b in row]
+    assert "🔒 Proton VPN — Free 1 Month" in labels
+
+
+async def test_free_proton_vpn_detail_has_contact_admin(fake_state):
+    from app.bot.handlers import free_items as free_h  # noqa: PLC0415
+    cb = FakeCallback("free:proton_vpn", user_id=641)
+    await free_h.cb_free_proton_vpn(cb, lang="en")
+    text = cb.message.edited[0][0]
+    assert "Proton VPN" in text
+    assert "Free for 1 Month" in text
+    keyboard = cb.message.edited[0][1]
+    urls = [b.url for row in keyboard.inline_keyboard for b in row if b.url]
+    assert any("t.me/abirhasan6738" in url for url in urls)
+
+
 async def test_display_labels():
     from app.bot.display import (  # noqa: PLC0415
         activity_label,
@@ -880,10 +903,11 @@ async def test_all_dashboard_buttons_exist():
     from app.bot.keyboards import dashboard_keyboard  # noqa: PLC0415
     kb = dashboard_keyboard("en")
     callbacks = {b.callback_data for row in kb.inline_keyboard for b in row}
-    # 14-item menu, owner order 30 Nov 15:18: Quick Sell replaced by
-    # PlayPass Offer Sell; coupon emoji is now 🏷️ (discount tag).
+    # 15-item menu, owner order 30 Nov 18:35: Free Items button added
+    # (Proton VPN — Free 1 Month is the first free item).
     expected = {
         "menu:buy", "menu:sell", "menu:playpass_sell", "menu:coupon_sell",
+        "menu:free_items",
         "menu:wallet", "menu:orders", "menu:activity", "menu:txhistory",
         "menu:receipts", "menu:cancel", "menu:announcements", "menu:help",
         "menu:language", "menu:profile",

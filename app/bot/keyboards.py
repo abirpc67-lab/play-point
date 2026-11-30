@@ -29,6 +29,7 @@ def dashboard_keyboard(lang: str) -> InlineKeyboardMarkup:
         ("menu_sell", "menu:sell"),
         ("menu_playpass_sell", "menu:playpass_sell"),
         ("menu_coupon_sell", "menu:coupon_sell"),
+        ("menu_free_items", "menu:free_items"),
         ("menu_wallet", "menu:wallet"),
         ("menu_my_orders", "menu:orders"),
         ("menu_my_activity", "menu:activity"),
@@ -62,6 +63,17 @@ def back_home_keyboard(lang: str) -> InlineKeyboardMarkup:
 def home_keyboard(lang: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=t("home", lang), callback_data="nav:home")]
+    ])
+
+
+def free_items_keyboard(lang: str) -> InlineKeyboardMarkup:
+    """Free Items list — one button per free item, then Back/Home."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=t("free_item_proton_vpn", lang), callback_data="free:proton_vpn")],
+        [
+            InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),
+            InlineKeyboardButton(text=t("home", lang), callback_data="nav:home"),
+        ],
     ])
 
 

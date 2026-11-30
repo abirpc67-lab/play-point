@@ -53,6 +53,13 @@ STRINGS: dict[str, dict[str, str]] = {
     "choose_coupon": {"en": "Choose the coupon:", "bn": "কুপন বেছে নিন:"},
     "menu_playpass_sell": {"en": "🎮 PlayPass Offer Sell", "bn": "🎮 PlayPass Offer Sell"},
     "choose_playpass": {"en": "Choose the offer:", "bn": "অফার বেছে নিন:"},
+    "menu_free_items": {"en": "🎁 Free Items", "bn": "🎁 ফ্রি আইটেমস"},
+    "choose_free_item": {"en": "🎁 Choose a free item:", "bn": "🎁 ফ্রি আইটেম বেছে নিন:"},
+    "free_item_proton_vpn": {"en": "🔒 Proton VPN — Free 1 Month", "bn": "🔒 Proton VPN — ১ মাস ফ্রি"},
+    "free_item_proton_vpn_detail": {
+        "en": "🔒 Proton VPN\n🆓 Free for 1 Month\n\nProton VPN — free for 1 month.\n\nTo get it, message the admin below 👇",
+        "bn": "🔒 Proton VPN\n🆓 ১ মাস ফ্রি\n\nProton VPN — ১ মাস সম্পূর্ণ ফ্রি।\n\nপেতে নিচে admin-কে মেসেজ করো 👇",
+    },
     "not_found": {"en": "❌ Not found.", "bn": "❌ পাওয়া যায়নি।"},
     "menu_quick_sell": {"en": "⚡ Quick Sell", "bn": "⚡ Quick Sell"},
     "menu_wallet": {"en": "👛 Wallet", "bn": "👛 ওয়ালেট"},
