@@ -22,6 +22,14 @@ async def notify_admins(bot, text: str, reply_markup: InlineKeyboardMarkup | Non
             pass
 
 
+def user_dm_url(username: str | None, telegram_id: int) -> str:
+    """Link that opens a DM with a user: t.me/<username> when they have one,
+    otherwise the tg:// deep link by Telegram ID."""
+    if username:
+        return f"https://t.me/{username}"
+    return f"tg://user?id={telegram_id}"
+
+
 def _is_callback(target) -> bool:
     """True for CallbackQuery objects — duck-typed so mocked callbacks in
     tests (which carry a ``.message``) work the same way."""

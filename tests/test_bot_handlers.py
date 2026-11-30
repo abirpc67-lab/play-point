@@ -741,6 +741,16 @@ async def test_new_sell_order_dms_admin_with_amount_status_and_id(session, sessi
     buttons = [b for row in markup.inline_keyboard for b in row]
     assert any(b.callback_data.startswith("admin:ord:approve:") for b in buttons)
     assert any(b.callback_data.startswith("admin:ord:reject:") for b in buttons)
+    dm = [b for b in buttons if b.url]
+    assert dm and dm[0].text == "💬 DM Seller"
+    assert dm[0].url == "https://t.me/seller1"
+
+
+async def test_user_dm_url_falls_back_to_id_link():
+    from app.bot.handlers.common import user_dm_url  # noqa: PLC0415
+    assert user_dm_url("seller1", 658) == "https://t.me/seller1"
+    assert user_dm_url(None, 658) == "tg://user?id=658"
+    assert user_dm_url("", 658) == "tg://user?id=658"
 
 
 async def test_new_buy_order_dms_admin_with_amount_status_and_id(session, session_factory, fake_state):
@@ -780,6 +790,9 @@ async def test_new_buy_order_dms_admin_with_amount_status_and_id(session, sessio
     assert "Status: Pending" in dm_text
     buttons = [b for row in markup.inline_keyboard for b in row]
     assert any(b.callback_data.startswith("admin:ord:approve:") for b in buttons)
+    dm = [b for b in buttons if b.url]
+    assert dm and dm[0].text == "💬 DM Buyer"
+    assert dm[0].url == "https://t.me/buyer1"
 
 
 async def test_stale_sell_confirm_after_restart_replies_gracefully(session, session_factory, fake_state):

@@ -228,14 +228,16 @@ def admin_keyboard(lang: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def admin_order_keyboard(order_id: int) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="✅ Approve", callback_data=f"admin:ord:approve:{order_id}"),
-            InlineKeyboardButton(text="❌ Reject", callback_data=f"admin:ord:reject:{order_id}"),
-        ],
-        [InlineKeyboardButton(text="⬅️ Orders", callback_data="admin:orders")],
+def admin_order_keyboard(order_id: int, dm_url: str | None = None, dm_label: str = "💬 Message User") -> InlineKeyboardMarkup:
+    rows: list = []
+    if dm_url:
+        rows.append([InlineKeyboardButton(text=dm_label, url=dm_url)])
+    rows.append([
+        InlineKeyboardButton(text="✅ Approve", callback_data=f"admin:ord:approve:{order_id}"),
+        InlineKeyboardButton(text="❌ Reject", callback_data=f"admin:ord:reject:{order_id}"),
     ])
+    rows.append([InlineKeyboardButton(text="⬅️ Orders", callback_data="admin:orders")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def admin_request_keyboard(kind: str, req_id: int) -> InlineKeyboardMarkup:

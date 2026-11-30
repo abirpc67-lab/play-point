@@ -13,7 +13,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from app.bot.handlers.common import answer_or_edit, notify_admins
+from app.bot.handlers.common import answer_or_edit, notify_admins, user_dm_url
 from app.bot.keyboards import (
     admin_order_keyboard,
     back_home_keyboard,
@@ -223,5 +223,10 @@ async def cb_buy_confirm(
         "📌 Status: Pending"
     )
     await notify_admins(
-        callback.bot, admin_text, reply_markup=admin_order_keyboard(order.id),
+        callback.bot, admin_text,
+        reply_markup=admin_order_keyboard(
+            order.id,
+            dm_url=user_dm_url(db_user.username, db_user.telegram_id),
+            dm_label="💬 DM Buyer",
+        ),
     )
