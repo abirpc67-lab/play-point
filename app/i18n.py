@@ -138,6 +138,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "🧾 Order Summary\n\n📦 Quantity: {quantity}\n💰 Total: {total} BDT\n🧾 Reference: {reference}",
         "bn": "🧾 অর্ডারের বিবরণ\n\n📦 পরিমাণ: {quantity}\n💰 মোট: {total} BDT\n🧾 রেফারেন্স: {reference}",
     },
+    "enter_custom_amount": {
+        "en": "✏️ Enter the amount of points you want to sell:",
+        "bn": "✏️ কত পয়েন্ট বিক্রি করবেন লিখুন:",
+    },
+    "custom_request_sent": {
+        "en": "✅ Request sent!\n🔢 Amount: {amount} points\n\nThe admin will contact you soon — or tap below to message him directly.",
+        "bn": "✅ আবেদন পাঠানো হয়েছে!\n🔢 পরিমাণ: {amount} পয়েন্ট\n\nঅ্যাডমিন শীঘ্রই যোগাযোগ করবেন — অথবা নিচে tap করে সরাসরি মেসেজ করুন।",
+    },
+    "contact_admin": {"en": "💬 Contact Admin", "bn": "💬 অ্যাডমিনের সাথে যোগাযোগ"},
     "wallet_deposit": {"en": "⬆️ Deposit", "bn": "⬆️ ডিপোজিট"},
     "wallet_withdraw": {"en": "⬇️ Withdraw", "bn": "⬇️ উত্তোলন"},
     "admin_users": {"en": "👥 Users", "bn": "👥 ব্যবহারকারী"},

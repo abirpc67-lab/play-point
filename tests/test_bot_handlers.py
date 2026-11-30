@@ -607,37 +607,54 @@ async def test_point_sell_tap_without_rate_shows_not_configured(session, session
     assert "Not configured yet" in cb.message.edited[0][0]
 
 
-async def test_point_sell_custom_amount_full_flow(session, session_factory, fake_state):
+async def test_point_sell_custom_amount_connects_to_admin(session, session_factory, fake_state):
+    # Custom Amount: tap -> type any amount (e.g. 985) -> the request goes
+    # to the admin (ticket + admin DM) and the user gets a Contact button.
+    # No rate is needed for this flow.
     from app.bot.handlers import sell as sell_h  # noqa: PLC0415
     from app.services import products as products_svc  # noqa: PLC0415
     from tests.conftest import make_user  # noqa: PLC0415
     product = await products_svc.create_product(session, "✏️ Custom Amount", "point_sell")
     await products_svc.set_price(
-        session, product.id, sell_rate="2.00", min_qty="1", max_qty="100000",
+        session, product.id, sell_rate=None, min_qty="1", max_qty="100000",
     )
-    # Tap Custom Amount -> quantity prompt (not the direct estimate).
     cb = FakeCallback(f"sell:prod:{product.id}", user_id=653)
     await sell_h.cb_sell_product(
         cb, lang="en", session_factory=session_factory, state=fake_state,
     )
     prompt = cb.message.edited[0][0]
-    assert "Custom Amount" in prompt
-    assert "quantity" in prompt.lower()
-    assert "Estimated payout" not in prompt
-    # Type a custom amount, e.g. 985 points.
+    assert "Enter the amount of points" in prompt
+    assert "Not configured" not in prompt
+    assert fake_state.state is sell_h.SellStates.custom_amount
+
+    class FakeBotSend:
+        def __init__(self):
+            self.sent: list = []
+
+        async def send_message(self, chat_id, text):
+            self.sent.append((chat_id, text))
+
+    user = await make_user(session, telegram_id=653, username="customseller")
     msg = FakeMessage(text="985", user_id=653)
-    await sell_h.sell_quantity(msg, lang="en", state=fake_state)
-    estimate = msg.sent[0][0]
-    assert "Estimated payout: 1,970.00 BDT" in estimate  # 985 x 2.00
-    # Confirm -> sell order for 985 points, pending for the admin.
-    user = await make_user(session, telegram_id=653)
-    cb2 = FakeCallback("sell:confirm", user_id=653)
-    await sell_h.cb_sell_confirm(
-        cb2, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    msg.bot = FakeBotSend()
+    await sell_h.sell_custom_amount(
+        msg, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
     )
-    confirm_text = cb2.message.edited[0][0]
-    assert "Sell order created" in confirm_text
-    assert "Payout: 1,970.00 BDT" in confirm_text
+    reply, markup = msg.sent[0]
+    assert "Request sent!" in reply
+    assert "985 points" in reply
+    contact = [b for row in markup.inline_keyboard for b in row if b.url]
+    assert contact and contact[0].url == "https://t.me/abirhasan6738"
+    # Ticket saved + admin notified.
+    from sqlalchemy import select  # noqa: PLC0415
+    from app.models import SupportTicket  # noqa: PLC0415
+    tickets = list((await session.execute(select(SupportTicket))).scalars().all())
+    assert len(tickets) == 1
+    assert "985" in tickets[0].subject
+    assert tickets[0].user_id == user.id
+    assert msg.bot.sent, "admin was not notified"
+    assert "985 points" in msg.bot.sent[0][1]
+    assert "653" in msg.bot.sent[0][1]
 
 
 async def test_all_dashboard_buttons_exist():

@@ -11,7 +11,7 @@ from aiogram import F, Router
 from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from sqlalchemy import select
 
 from app.bot.handlers.common import answer_or_edit
@@ -22,8 +22,9 @@ from app.bot.keyboards import (
     sell_category_keyboard,
     sell_country_keyboard,
 )
+from app.config import get_settings
 from app.i18n import t
-from app.models import Product
+from app.models import Product, SupportTicket
 from app.security import ValidationError
 from app.services import orders as orders_svc
 from app.services import products as products_svc
@@ -34,6 +35,7 @@ router = Router()
 
 class SellStates(StatesGroup):
     quantity = State()
+    custom_amount = State()
 
 
 def _kind_from_prefix(data: str) -> str:
@@ -147,6 +149,20 @@ async def cb_sell_product(
         price = None
         if product is not None:
             price = await products_svc.get_active_price(session, product.id)
+    if (
+        product is not None and product.kind == "point_sell"
+        and price is not None and price.min_qty < price.max_qty
+    ):
+        # ✏️ Custom Amount — no rate needed: ask for the amount, then
+        # connect the user to the admin (owner order 30 Nov 15:55).
+        await state.update_data(
+            product_id=str(product.id),
+            min_qty=str(price.min_qty),
+            max_qty=str(price.max_qty),
+        )
+        await state.set_state(SellStates.custom_amount)
+        await answer_or_edit(callback, t("enter_custom_amount", lang), back_home_keyboard(lang))
+        return
     if product is None or price is None or price.sell_rate is None:
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
         return
@@ -200,6 +216,56 @@ async def sell_quantity(message: Message, lang: str, state: FSMContext):
     await message.answer(
         t("sell_estimated", lang, payout=money_str(payout), rate=data["rate"]),
         reply_markup=confirm_cancel_keyboard(lang, "sell:confirm"),
+    )
+
+
+@router.message(SellStates.custom_amount)
+async def sell_custom_amount(
+    message: Message, db_user, lang: str, session_factory, state: FSMContext,
+):
+    """Custom Amount — user types any amount (e.g. 985), then the request
+    goes straight to the admin: saved as a ticket + the admin is notified,
+    and the user gets a Contact Admin button."""
+    data = await state.get_data()
+    quantity = is_valid_quantity(message.text or "")
+    if (
+        quantity is None
+        or quantity < Decimal(data["min_qty"])
+        or quantity > Decimal(data["max_qty"])
+    ):
+        await message.answer(t("enter_custom_amount", lang))
+        return
+    async with session_factory() as session:
+        session.add(SupportTicket(
+            user_id=db_user.id,
+            subject=f"Custom sell request: {quantity} points",
+            message=(
+                f"User @{db_user.username or db_user.telegram_id} "
+                f"wants to sell {quantity} Play Points (custom amount)."
+            ),
+        ))
+        await session.commit()
+    name = db_user.first_name or db_user.username or "-"
+    admin_text = (
+        "🪙 New custom sell request\n"
+        f"👤 {name} (@{db_user.username or '-'})\n"
+        f"🆔 {db_user.telegram_id}\n"
+        f"🔢 Amount: {quantity} points"
+    )
+    for admin_id in get_settings().admin_ids:
+        try:
+            await message.bot.send_message(admin_id, admin_text)
+        except Exception:
+            pass
+    await state.clear()
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text=t("contact_admin", lang), url="https://t.me/abirhasan6738",
+        )],
+        [InlineKeyboardButton(text=t("home", lang), callback_data="nav:home")],
+    ])
+    await message.answer(
+        t("custom_request_sent", lang, amount=quantity), reply_markup=keyboard,
     )
 
 
