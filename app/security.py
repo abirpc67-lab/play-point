@@ -1,0 +1,90 @@
+"""PLAY POINT — security helpers.
+
+- Input validation (lengths, references, quantities).
+- Per-user rate limiting (in-memory token bucket).
+- Secrets are never logged: :func:`mask_secret` for any log line.
+"""
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+from collections import defaultdict
+
+REFERENCE_RE = re.compile(r"^[A-Za-z0-9\-_]{3,64}$")
+TEXT_MAX = 1000
+
+
+class ValidationError(ValueError):
+    pass
+
+
+class RateLimitExceeded(Exception):
+    pass
+
+
+class AlreadyProcessedError(Exception):
+    """The record was already approved/rejected — a second action is refused."""
+
+
+class NotFoundError(Exception):
+    pass
+
+
+class PermissionDeniedError(Exception):
+    pass
+
+
+class SuspendedError(Exception):
+    pass
+
+
+def validate_text(value: str, *, field: str = "text", max_len: int = TEXT_MAX) -> str:
+    value = (value or "").strip()
+    if not value:
+        raise ValidationError(f"{field} is required")
+    if len(value) > max_len:
+        raise ValidationError(f"{field} is too long (max {max_len} characters)")
+    return value
+
+
+def validate_reference(value: str) -> str:
+    value = (value or "").strip()
+    if not REFERENCE_RE.match(value):
+        raise ValidationError(
+            "reference must be 3-64 letters, digits, '-' or '_'"
+        )
+    return value
+
+
+def mask_secret(value: str | None) -> str:
+    """Mask a token/key for logs: show only first 4 + last 3 chars."""
+    if not value:
+        return "***MISSING***"
+    value = str(value)
+    if len(value) <= 10:
+        return "***"
+    return f"{value[:4]}...{value[-3:]}"
+
+
+class RateLimiter:
+    """Simple per-key token bucket. ``max_calls`` per ``window_seconds``."""
+
+    def __init__(self, max_calls: int = 20, window_seconds: int = 60):
+        self.max_calls = max_calls
+        self.window = window_seconds
+        self._hits: dict[str, list[float]] = defaultdict(list)
+        self._lock = asyncio.Lock()
+
+    async def check(self, key: str) -> None:
+        now = time.monotonic()
+        async with self._lock:
+            hits = [h for h in self._hits[key] if now - h < self.window]
+            if len(hits) >= self.max_calls:
+                raise RateLimitExceeded(f"rate limit for {key}")
+            hits.append(now)
+            self._hits[key] = hits
+
+
+# One shared limiter for bot updates (30 calls / 60s per user is generous).
+bot_limiter = RateLimiter(max_calls=30, window_seconds=60)

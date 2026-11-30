@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin Login — PLAY POINT</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login-page">
+<div class="login-box">
+  <h1>🎮 PLAY POINT</h1>
+  <p>Admin Dashboard — sign in with your Telegram ID.</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form method="post" action="/login" class="form">
+    <label>Telegram ID<input type="text" name="telegram_id" placeholder="e.g. 8502501681" required></label>
+    <button type="submit">Sign in</button>
+  </form>
+  <p class="muted">Localhost only. Your Telegram ID must be an admin (ADMIN_IDS or an admin role).</p>
+</div>
+</body>
+</html>

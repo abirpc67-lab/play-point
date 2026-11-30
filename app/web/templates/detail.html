@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block content %}
+<table class="kv">
+  {% for label, value in fields %}
+  <tr><th>{{ label }}</th><td>{{ value }}</td></tr>
+  {% endfor %}
+</table>
+{% if actions %}
+<div class="actions">
+  {% for label, url, post in actions %}
+  {% if post %}
+  <form method="post" action="{{ url }}" style="display:inline"><button type="submit">{{ label }}</button></form>
+  {% else %}
+  <a class="btn" href="{{ url }}">{{ label }}</a>
+  {% endif %}
+  {% endfor %}
+</div>
+{% endif %}
+{% if reply_form %}
+<h2>Reply</h2>
+<form method="post" action="{{ reply_form }}" class="form">
+  <label>Reply<textarea name="reply" rows="4"></textarea></label>
+  <button type="submit">Send reply</button>
+</form>
+{% endif %}
+{% if toggle_maintenance %}
+<h2>Maintenance mode</h2>
+<form method="post" action="/system/maintenance" class="form">
+  <label>Value (true / false)<input type="text" name="value" placeholder="true or false"></label>
+  <button type="submit">Save</button>
+</form>
+{% endif %}
+{% if downloads %}
+<h2>Downloads</h2>
+{% for label, url in downloads %}
+<p><a class="btn" href="{{ url }}">📥 {{ label }}</a></p>
+{% endfor %}
+{% endif %}
+{% if sub_table %}
+<h2>{{ sub_table.title }}</h2>
+<table>
+  <tr>{% for key, label in sub_table.columns %}<th>{{ label }}</th>{% endfor %}</tr>
+  {% for row in sub_table.rows %}
+  <tr>
+    {% for key, label in sub_table.columns %}
+    <td>{% if row.url and loop.first %}<a href="{{ row.url }}">{{ row[key] }}</a>{% else %}{{ row[key] }}{% endif %}</td>
+    {% endfor %}
+  </tr>
+  {% else %}
+  <tr><td colspan="{{ sub_table.columns|length }}">No records yet.</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}

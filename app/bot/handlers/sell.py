@@ -1,0 +1,144 @@
+"""PLAY POINT — Sell + Quick Sell flows.
+
+category (Play Credit / GPC) -> quantity -> estimated payout -> confirm.
+Payout waits in the wallet's pending balance until an admin approves.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+
+from aiogram import F, Router
+from aiogram.filters import StateFilter
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, Message
+from sqlalchemy import select
+
+from app.bot.handlers.common import answer_or_edit
+from app.bot.keyboards import (
+    back_home_keyboard,
+    confirm_cancel_keyboard,
+    home_keyboard,
+    sell_category_keyboard,
+)
+from app.i18n import t
+from app.models import Product
+from app.security import ValidationError
+from app.services import orders as orders_svc
+from app.services import products as products_svc
+from app.utils import is_valid_quantity, money_str
+
+router = Router()
+
+
+class SellStates(StatesGroup):
+    quantity = State()
+
+
+def _kind_from_prefix(data: str) -> str:
+    return "quick_sell" if data.startswith("qsell:") else "sell"
+
+
+@router.callback_query(F.data == "menu:sell")
+async def cb_sell_menu(callback: CallbackQuery, lang: str, state: FSMContext):
+    await state.clear()
+    await state.update_data(kind="sell")
+    await answer_or_edit(
+        callback,
+        "💸 " + ("Choose what to sell:" if lang == "en" else "কী বিক্রি করবেন বেছে নিন:"),
+        sell_category_keyboard(lang),
+    )
+
+
+@router.callback_query(F.data == "menu:quick_sell")
+async def cb_quick_sell_menu(callback: CallbackQuery, lang: str, state: FSMContext):
+    await state.clear()
+    await state.update_data(kind="quick_sell")
+    await answer_or_edit(
+        callback,
+        "⚡ " + ("Quick Sell — choose what to sell:" if lang == "en" else "Quick Sell — কী বিক্রি করবেন:"),
+        sell_category_keyboard(lang),
+    )
+
+
+@router.callback_query(F.data.startswith(("sell:cat:", "qsell:cat:")))
+async def cb_sell_category(
+    callback: CallbackQuery, lang: str, session_factory, state: FSMContext,
+):
+    category = callback.data.split(":")[2]
+    kind = _kind_from_prefix(callback.data)
+    await state.update_data(kind=kind, category=category)
+    async with session_factory() as session:
+        result = await session.execute(
+            select(Product)
+            .where(Product.kind == category, Product.is_active.is_(True))
+            .order_by(Product.id)
+            .limit(1)
+        )
+        product = result.scalar_one_or_none()
+        price = None
+        if product is not None:
+            price = await products_svc.get_active_price(session, product.id)
+    if product is None or price is None or price.sell_rate is None:
+        await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
+        return
+    await state.update_data(
+        rate=str(price.sell_rate),
+        min_qty=str(price.min_qty),
+        max_qty=str(price.max_qty),
+    )
+    await state.set_state(SellStates.quantity)
+    await answer_or_edit(
+        callback,
+        f"{'🎮 Play Credit' if category == 'play_credit' else '💎 GPC'}\n"
+        + t("enter_quantity", lang, min_q=price.min_qty, max_q=price.max_qty),
+        back_home_keyboard(lang),
+    )
+
+
+@router.message(SellStates.quantity)
+async def sell_quantity(message: Message, lang: str, state: FSMContext):
+    data = await state.get_data()
+    quantity = is_valid_quantity(message.text or "")
+    if quantity is None:
+        await message.answer(t("invalid_quantity", lang))
+        return
+    if quantity < Decimal(data["min_qty"]) or quantity > Decimal(data["max_qty"]):
+        await message.answer(
+            t("enter_quantity", lang, min_q=data["min_qty"], max_q=data["max_qty"])
+        )
+        return
+    payout = quantity * Decimal(data["rate"])
+    await state.update_data(quantity=str(quantity), payout=str(payout))
+    await message.answer(
+        t("sell_estimated", lang, payout=money_str(payout), rate=data["rate"]),
+        reply_markup=confirm_cancel_keyboard(lang, "sell:confirm"),
+    )
+
+
+@router.callback_query(F.data == "sell:confirm")
+async def cb_sell_confirm(
+    callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext,
+):
+    data = await state.get_data()
+    kind = data.get("kind", "sell")
+    try:
+        async with session_factory() as session:
+            if kind == "quick_sell":
+                order = await orders_svc.create_quick_sell(
+                    session, db_user, data["category"], Decimal(data["quantity"])
+                )
+            else:
+                order = await orders_svc.create_sell_order(
+                    session, db_user, data["category"], Decimal(data["quantity"])
+                )
+    except (ValidationError, orders_svc.DuplicateOrderError) as exc:
+        await state.clear()
+        await answer_or_edit(callback, f"❌ {exc}", home_keyboard(lang))
+        return
+    await state.clear()
+    await answer_or_edit(
+        callback,
+        t("order_created", lang, order_id=order.order_number, amount=money_str(order.payout_amount or 0)),
+        home_keyboard(lang),
+    )

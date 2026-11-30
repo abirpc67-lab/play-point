@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} — PLAY POINT Admin</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">🎮 PLAY POINT</div>
+    <div class="brand-sub">Admin Dashboard</div>
+    <nav>
+      {% for name, url, icon in modules %}
+      <a href="{{ url }}" class="nav-item{% if request.url.path == url %} active{% endif %}">{{ icon }} {{ name }}</a>
+      {% endfor %}
+    </nav>
+    <div class="side-foot">
+      {% if admin_tid %}Admin: {{ admin_tid }}<br>{% endif %}
+      <a href="/logout">🚪 Logout</a> ·
+      <a href="#" onclick="toggleTheme(); return false;">🌓 Theme</a>
+    </div>
+  </aside>
+  <main class="content">
+    <h1>{{ title }}</h1>
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<script>
+function toggleTheme(){
+  const h = document.documentElement;
+  h.dataset.theme = h.dataset.theme === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('pp-theme', h.dataset.theme); } catch(e){}
+}
+try {
+  const saved = localStorage.getItem('pp-theme');
+  if (saved) document.documentElement.dataset.theme = saved;
+} catch(e){}
+</script>
+</body>
+</html>

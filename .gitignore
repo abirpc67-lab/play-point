@@ -1,0 +1,15 @@
+# PLAY POINT .gitignore — secrets and local data never go to git.
+.env
+.venv/
+__pycache__/
+*.py[cod]
+data/
+logs/*.log
+*.db
+*.sqlite3
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+.DS_Store
+Thumbs.db

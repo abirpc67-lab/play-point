@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="cards">
+  {% for label, value in cards %}
+  <div class="card"><div class="card-label">{{ label }}</div><div class="card-value">{{ value }}</div></div>
+  {% endfor %}
+</div>
+<h2>Recent orders</h2>
+<table>
+  <tr><th>Order</th><th>Kind</th><th>Status</th><th>Total</th></tr>
+  {% for o in recent %}
+  <tr>
+    <td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td>
+    <td>{{ o.kind }}</td>
+    <td><span class="badge">{{ o.status }}</span></td>
+    <td>{{ o.total_amount }} BDT</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4">No orders yet.</td></tr>
+  {% endfor %}
+</table>
+<p class="muted">All numbers come from the live database — nothing here is hard-coded.</p>
+{% endblock %}

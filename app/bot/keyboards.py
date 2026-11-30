@@ -1,0 +1,193 @@
+"""PLAY POINT — Telegram inline keyboards (aiogram 3).
+
+Callback data is kept short (Telegram's 64-byte limit).
+"""
+from __future__ import annotations
+
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+from app.i18n import t
+
+
+def language_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="🇧🇩 বাংলা", callback_data="lang:bn"),
+            InlineKeyboardButton(text="🇬🇧 English", callback_data="lang:en"),
+        ]
+    ])
+
+
+def dashboard_keyboard(lang: str) -> InlineKeyboardMarkup:
+    buttons = [
+        ("menu_buy", "menu:buy"),
+        ("menu_sell", "menu:sell"),
+        ("menu_quick_sell", "menu:quick_sell"),
+        ("menu_wallet", "menu:wallet"),
+        ("menu_payment_methods", "menu:paymethods"),
+        ("menu_my_orders", "menu:orders"),
+        ("menu_my_activity", "menu:activity"),
+        ("menu_tx_history", "menu:txhistory"),
+        ("menu_receipt", "menu:receipts"),
+        ("menu_cancel_order", "menu:cancel"),
+        ("menu_announcements", "menu:announcements"),
+        ("menu_help", "menu:help"),
+        ("menu_language", "menu:language"),
+        ("menu_profile", "menu:profile"),
+    ]
+    rows = []
+    for i in range(0, len(buttons), 2):
+        row = [
+            InlineKeyboardButton(text=t(key, lang), callback_data=data)
+            for key, data in buttons[i:i + 2]
+        ]
+        rows.append(row)
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def back_home_keyboard(lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),
+            InlineKeyboardButton(text=t("home", lang), callback_data="nav:home"),
+        ]
+    ])
+
+
+def home_keyboard(lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=t("home", lang), callback_data="nav:home")]
+    ])
+
+
+def confirm_cancel_keyboard(lang: str, confirm_data: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text=t("confirm", lang), callback_data=confirm_data),
+            InlineKeyboardButton(text=t("cancel", lang), callback_data="nav:home"),
+        ]
+    ])
+
+
+def package_keyboard(lang: str, products: list) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(
+            text=f"📦 {p.name}",
+            callback_data=f"buy:pkg:{p.id}",
+        )]
+        for p in products
+    ]
+    rows.append([
+        InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),
+        InlineKeyboardButton(text=t("home", lang), callback_data="nav:home"),
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def sell_category_keyboard(lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="🎮 Play Credit", callback_data="sell:cat:play_credit"),
+            InlineKeyboardButton(text="💎 GPC", callback_data="sell:cat:gpc"),
+        ],
+        [
+            InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),
+            InlineKeyboardButton(text=t("home", lang), callback_data="nav:home"),
+        ],
+    ])
+
+
+def payment_method_keyboard(lang: str, methods: list, prefix: str) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(text=f"💳 {m.name}", callback_data=f"{prefix}:m:{m.id}")]
+        for m in methods
+    ]
+    rows.append([
+        InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),
+        InlineKeyboardButton(text=t("home", lang), callback_data="nav:home"),
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def orders_keyboard(lang: str, orders: list) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(
+            text=f"{o.order_number} • {o.status}",
+            callback_data=f"ord:view:{o.id}",
+        )]
+        for o in orders
+    ]
+    rows.append([
+        InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),
+        InlineKeyboardButton(text=t("home", lang), callback_data="nav:home"),
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def order_detail_keyboard(lang: str, order) -> InlineKeyboardMarkup:
+    rows = []
+    if order.status in ("pending", "under_review"):
+        rows.append([InlineKeyboardButton(
+            text=t("menu_cancel_order", lang),
+            callback_data=f"ord:cancel:{order.id}",
+        )])
+    rows.append([
+        InlineKeyboardButton(text=t("back", lang), callback_data="menu:orders"),
+        InlineKeyboardButton(text=t("home", lang), callback_data="nav:home"),
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def wallet_keyboard(lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="⬆️ Deposit", callback_data="wallet:deposit"),
+            InlineKeyboardButton(text="⬇️ Withdraw", callback_data="wallet:withdraw"),
+        ],
+        [
+            InlineKeyboardButton(text=t("menu_tx_history", lang), callback_data="menu:txhistory"),
+            InlineKeyboardButton(text=t("home", lang), callback_data="nav:home"),
+        ],
+    ])
+
+
+def admin_keyboard(lang: str) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            InlineKeyboardButton(text="👥 Users", callback_data="admin:users"),
+            InlineKeyboardButton(text="📋 Orders", callback_data="admin:orders"),
+        ],
+        [
+            InlineKeyboardButton(text="⬆️ Deposits", callback_data="admin:deposits"),
+            InlineKeyboardButton(text="⬇️ Withdrawals", callback_data="admin:withdrawals"),
+        ],
+        [
+            InlineKeyboardButton(text="📦 Products", callback_data="admin:products"),
+            InlineKeyboardButton(text="💳 Payments", callback_data="admin:paymethods"),
+        ],
+        [
+            InlineKeyboardButton(text="📊 Reports", callback_data="admin:reports"),
+            InlineKeyboardButton(text="⚙️ System", callback_data="admin:system"),
+        ],
+        [InlineKeyboardButton(text=t("home", lang), callback_data="nav:home")],
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_order_keyboard(order_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="✅ Approve", callback_data=f"admin:ord:approve:{order_id}"),
+            InlineKeyboardButton(text="❌ Reject", callback_data=f"admin:ord:reject:{order_id}"),
+        ],
+        [InlineKeyboardButton(text="⬅️ Orders", callback_data="admin:orders")],
+    ])
+
+
+def admin_request_keyboard(kind: str, req_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="✅ Approve", callback_data=f"admin:{kind}:approve:{req_id}"),
+            InlineKeyboardButton(text="❌ Reject", callback_data=f"admin:{kind}:reject:{req_id}"),
+        ],
+    ])

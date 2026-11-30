@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+{% if search is defined %}
+<form method="get" class="searchbar">
+  <input type="text" name="q" placeholder="Search…" value="{{ search }}">
+  <button type="submit">Search</button>
+</form>
+{% endif %}
+<table>
+  <tr>{% for key, label in columns %}<th>{{ label }}</th>{% endfor %}</tr>
+  {% for row in rows %}
+  <tr>
+    {% for key, label in columns %}
+    <td>{% if row.url and loop.first %}<a href="{{ row.url }}">{{ row[key] }}</a>{% else %}{{ row[key] }}{% endif %}</td>
+    {% endfor %}
+  </tr>
+  {% else %}
+  <tr><td colspan="{{ columns|length }}">No records yet.</td></tr>
+  {% endfor %}
+</table>
+{% if add_form %}
+<h2>Add new</h2>
+<form method="post" action="{{ add_form }}" class="form">
+  {% for name, label in add_fields %}
+  <label>{{ label }}<input type="text" name="{{ name }}"></label>
+  {% endfor %}
+  <button type="submit">Add</button>
+</form>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,89 @@
+"""PLAY POINT — payment methods, deposits and withdrawals.
+
+There is NO automatic payment verification anywhere in this project.
+Every deposit / withdrawal / order payment is verified by a human admin.
+"""
+from __future__ import annotations
+
+from sqlalchemy import select
+
+from app.models import (
+    DepositRequest,
+    PaymentMethod,
+    PaymentSubmission,
+    User,
+    WithdrawalRequest,
+)
+from app.security import ValidationError
+from app.services.users import InsufficientFundsError, require_active
+from app.services.wallet import get_or_create_wallet
+from app.utils import to_decimal
+
+
+async def list_payment_methods(session, active_only: bool = True) -> list[PaymentMethod]:
+    stmt = select(PaymentMethod).order_by(PaymentMethod.sort_order, PaymentMethod.id)
+    if active_only:
+        stmt = stmt.where(PaymentMethod.is_active.is_(True))
+    result = await session.execute(stmt)
+    return list(result.scalars().all())
+
+
+async def create_payment_method(
+    session, name: str, account_name: str | None = None,
+    account_number: str | None = None, instructions: str | None = None,
+) -> PaymentMethod:
+    name = (name or "").strip()
+    if not name:
+        raise ValidationError("payment method name is required")
+    method = PaymentMethod(
+        name=name, account_name=account_name,
+        account_number=account_number, instructions=instructions,
+    )
+    session.add(method)
+    await session.commit()
+    return method
+
+
+async def create_deposit_request(
+    session, user: User, payment_method_id: int, amount, reference: str
+) -> DepositRequest:
+    await require_active(user)
+    amount = to_decimal(amount)
+    if amount <= 0:
+        raise ValidationError("deposit amount must be positive")
+    method = await session.get(PaymentMethod, payment_method_id)
+    if method is None or not method.is_active:
+        raise ValidationError("payment method not found or inactive")
+    deposit = DepositRequest(
+        user_id=user.id, payment_method_id=method.id,
+        amount=amount, payment_reference=(reference or "").strip() or None,
+    )
+    session.add(deposit)
+    session.add(PaymentSubmission(
+        user_id=user.id, payment_method_id=method.id,
+        reference=deposit.payment_reference, status="pending",
+    ))
+    await session.commit()
+    return deposit
+
+
+async def create_withdrawal_request(
+    session, user: User, payment_method_id: int, amount, account_number: str
+) -> WithdrawalRequest:
+    await require_active(user)
+    amount = to_decimal(amount)
+    if amount <= 0:
+        raise ValidationError("withdrawal amount must be positive")
+    method = await session.get(PaymentMethod, payment_method_id)
+    if method is None or not method.is_active:
+        raise ValidationError("payment method not found or inactive")
+    wallet = await get_or_create_wallet(session, user.id)
+    if wallet.available_balance < amount:
+        raise InsufficientFundsError("insufficient available balance")
+    withdrawal = WithdrawalRequest(
+        user_id=user.id, payment_method_id=method.id,
+        amount=amount, account_number=(account_number or "").strip() or None,
+    )
+    session.add(withdrawal)
+    await session.commit()
+    return withdrawal

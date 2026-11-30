@@ -1,0 +1,66 @@
+"""PLAY POINT — shared handler helpers."""
+from __future__ import annotations
+
+from aiogram.types import CallbackQuery, Message
+
+from app.bot.keyboards import dashboard_keyboard
+from app.i18n import t
+from app.services import wallet as wallet_svc
+
+
+def _is_callback(target) -> bool:
+    """True for CallbackQuery objects — duck-typed so mocked callbacks in
+    tests (which carry a ``.message``) work the same way."""
+    return isinstance(target, CallbackQuery) or getattr(target, "message", None) is not None
+
+
+async def render_dashboard(target, session_factory, user, lang: str) -> None:
+    """Show the main dashboard — edits the message for callbacks, sends new
+    for plain messages."""
+    async with session_factory() as session:
+        summary = await wallet_svc.wallet_summary(session, user.id)
+        from sqlalchemy import func, select  # noqa: PLC0415
+        from app.models import Order, SupportTicket  # noqa: PLC0415
+
+        orders_result = await session.execute(
+            select(func.count(Order.id)).where(Order.user_id == user.id)
+        )
+        orders = int(orders_result.scalar_one())
+        tickets_result = await session.execute(
+            select(func.count(SupportTicket.id)).where(
+                SupportTicket.user_id == user.id,
+                SupportTicket.status == "open",
+            )
+        )
+        tickets = int(tickets_result.scalar_one())
+
+    text = (
+        f"{t('dashboard_title', lang)}\n\n"
+        + t(
+            "dashboard_body", lang,
+            balance=summary["available_str"],
+            pending=summary["pending_str"],
+            orders=orders,
+            tickets=tickets,
+        )
+    )
+    keyboard = dashboard_keyboard(lang)
+    if _is_callback(target):
+        try:
+            await target.message.edit_text(text, reply_markup=keyboard)
+        except Exception:
+            await target.message.answer(text, reply_markup=keyboard)
+        await target.answer()
+    else:
+        await target.answer(text, reply_markup=keyboard)
+
+
+async def answer_or_edit(target, text: str, reply_markup=None) -> None:
+    if _is_callback(target):
+        try:
+            await target.message.edit_text(text, reply_markup=reply_markup)
+        except Exception:
+            await target.message.answer(text, reply_markup=reply_markup)
+        await target.answer()
+    else:
+        await target.answer(text, reply_markup=reply_markup)

@@ -1,0 +1,528 @@
+"""PLAY POINT — database models (SQLAlchemy 2.x, async).
+
+Money is ALWAYS ``Numeric(19, 4)`` mapped to ``Decimal`` — never float.
+No prices, products, users or balances are ever seeded: a NULL price means
+"not set yet yet" and the bot shows "not configured yet" screens by design.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+from app.utils import utcnow
+
+
+class TimestampMixin:
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+# ---------------------------------------------------------------- users
+class User(Base, TimestampMixin):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    telegram_id: Mapped[int] = mapped_column(Integer, unique=True, nullable=False)
+    username: Mapped[str | None] = mapped_column(String(64))
+    first_name: Mapped[str | None] = mapped_column(String(128))
+    language: Mapped[str] = mapped_column(String(2), default="en", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    # active | suspended
+    referrer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    referrer: Mapped["User | None"] = relationship("User", remote_side=[id])
+    wallet: Mapped["Wallet | None"] = relationship(
+        "Wallet", back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
+    orders: Mapped[list["Order"]] = relationship("Order", back_populates="user")
+
+    def is_suspended(self) -> bool:
+        return self.status == "suspended"
+
+
+# ---------------------------------------------------------------- roles
+class Role(Base):
+    __tablename__ = "roles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+
+
+class Permission(Base):
+    __tablename__ = "permissions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+
+
+class RolePermission(Base):
+    __tablename__ = "role_permissions"
+
+    role_id: Mapped[int] = mapped_column(ForeignKey("roles.id"), primary_key=True)
+    permission_id: Mapped[int] = mapped_column(
+        ForeignKey("permissions.id"), primary_key=True
+    )
+
+
+class Admin(Base, TimestampMixin):
+    __tablename__ = "admins"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), unique=True, nullable=False
+    )
+    added_by: Mapped[int | None] = mapped_column(Integer)
+
+    user: Mapped["User"] = relationship("User")
+    roles: Mapped[list["AdminRole"]] = relationship(
+        "AdminRole", back_populates="admin", cascade="all, delete-orphan"
+    )
+
+
+class AdminRole(Base):
+    __tablename__ = "admin_roles"
+
+    admin_id: Mapped[int] = mapped_column(ForeignKey("admins.id"), primary_key=True)
+    role_id: Mapped[int] = mapped_column(ForeignKey("roles.id"), primary_key=True)
+
+    admin: Mapped["Admin"] = relationship("Admin", back_populates="roles")
+    role: Mapped["Role"] = relationship("Role")
+
+
+# Standard roles / permissions (created by scripts/init_db.py, not seeded data).
+ROLE_NAMES = ["super_admin", "admin", "order_manager", "finance_manager", "support_manager"]
+
+PERMISSIONS = [
+    "users.view", "users.suspend",
+    "orders.view", "orders.approve", "orders.reject",
+    "products.manage", "pricing.manage",
+    "finance.view", "finance.approve", "finance.adjust", "finance.refund",
+    "payments.manage",
+    "reports.view", "reports.export",
+    "system.manage", "roles.manage",
+    "support.answer", "announcements.manage",
+]
+
+# role -> permission codes
+ROLE_PERMISSIONS: dict[str, list[str]] = {
+    "super_admin": PERMISSIONS,
+    "admin": [p for p in PERMISSIONS if p != "roles.manage"],
+    "order_manager": ["orders.view", "orders.approve", "orders.reject", "users.view", "support.answer"],
+    "finance_manager": ["finance.view", "finance.approve", "finance.adjust", "finance.refund", "orders.view", "reports.view"],
+    "support_manager": ["users.view", "support.answer", "orders.view", "announcements.manage"],
+}
+
+
+# ---------------------------------------------------------------- catalogue
+class Category(Base, TimestampMixin):
+    __tablename__ = "categories"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), default="buy", nullable=False)
+    # buy | sell
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class Product(Base, TimestampMixin):
+    __tablename__ = "products"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"))
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(16), default="buy", nullable=False)
+    # buy | play_credit | gpc
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    category: Mapped["Category | None"] = relationship("Category")
+    prices: Mapped[list["ProductPrice"]] = relationship(
+        "ProductPrice", back_populates="product", cascade="all, delete-orphan"
+    )
+
+
+class ProductPrice(Base, TimestampMixin):
+    __tablename__ = "product_prices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), nullable=False)
+    min_qty: Mapped[Decimal] = mapped_column(
+        Numeric(19, 4), default=Decimal("1"), nullable=False
+    )
+    max_qty: Mapped[Decimal] = mapped_column(
+        Numeric(19, 4), default=Decimal("1000"), nullable=False
+    )
+    # NULL = not set yet (admin must configure; bot shows "not configured").
+    buy_price: Mapped[Decimal | None] = mapped_column(Numeric(19, 4))
+    sell_rate: Mapped[Decimal | None] = mapped_column(Numeric(19, 4))
+    currency: Mapped[str] = mapped_column(String(8), default="BDT", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    product: Mapped["Product"] = relationship("Product", back_populates="prices")
+
+
+class PaymentMethod(Base, TimestampMixin):
+    __tablename__ = "payment_methods"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    # bKash | Nagad | Rocket | Bank Transfer | Other
+    account_name: Mapped[str | None] = mapped_column(String(128))
+    account_number: Mapped[str | None] = mapped_column(String(64))
+    instructions: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+# ---------------------------------------------------------------- wallet
+class Wallet(Base, TimestampMixin):
+    __tablename__ = "wallets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), unique=True, nullable=False
+    )
+    available_balance: Mapped[Decimal] = mapped_column(
+        Numeric(19, 4), default=Decimal("0"), nullable=False
+    )
+    pending_balance: Mapped[Decimal] = mapped_column(
+        Numeric(19, 4), default=Decimal("0"), nullable=False
+    )
+
+    user: Mapped["User"] = relationship("User", back_populates="wallet")
+    ledger: Mapped[list["WalletLedger"]] = relationship(
+        "WalletLedger", back_populates="wallet", cascade="all, delete-orphan"
+    )
+
+
+class WalletLedger(Base):
+    """Immutable ledger. Rows are NEVER updated or deleted — enforced by
+    the app layer and by the 0003 migration trigger."""
+
+    __tablename__ = "wallet_ledger"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    wallet_id: Mapped[int] = mapped_column(ForeignKey("wallets.id"), nullable=False)
+    transaction_id: Mapped[str] = mapped_column(
+        String(64), unique=True, nullable=False
+    )
+    entry_type: Mapped[str] = mapped_column(String(8), nullable=False)  # credit|debit
+    amount: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
+    balance_after: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    # deposit | withdrawal | order_payment | sell_credit | refund | adjustment | manual
+    reference_type: Mapped[str | None] = mapped_column(String(32))
+    reference_id: Mapped[int | None] = mapped_column(Integer)
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    wallet: Mapped["Wallet"] = relationship("Wallet", back_populates="ledger")
+
+
+# ---------------------------------------------------------------- orders
+ORDER_STATUSES = [
+    "pending", "under_review", "approved", "processing",
+    "completed", "rejected", "cancellation_requested", "cancelled",
+]
+
+
+class Order(Base, TimestampMixin):
+    __tablename__ = "orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_number: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    # buy | sell | quick_sell
+    category: Mapped[str | None] = mapped_column(String(16))
+    # play_credit | gpc (sell side)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id"))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(19, 4))
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
+    payout_amount: Mapped[Decimal | None] = mapped_column(Numeric(19, 4))
+    status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
+    payment_method_id: Mapped[int | None] = mapped_column(
+        ForeignKey("payment_methods.id")
+    )
+    payment_reference: Mapped[str | None] = mapped_column(String(128))
+    admin_note: Mapped[str | None] = mapped_column(Text)
+    coupon_code: Mapped[str | None] = mapped_column(String(32))
+
+    user: Mapped["User"] = relationship("User", back_populates="orders")
+    product: Mapped["Product | None"] = relationship("Product")
+    items: Mapped[list["OrderItem"]] = relationship(
+        "OrderItem", back_populates="order", cascade="all, delete-orphan"
+    )
+    history: Mapped[list["OrderStatusHistory"]] = relationship(
+        "OrderStatusHistory", back_populates="order", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (Index("ix_orders_user_status", "user_id", "status"),)
+
+
+class OrderItem(Base):
+    __tablename__ = "order_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), nullable=False)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id"))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(19, 4))
+    total: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
+
+    order: Mapped["Order"] = relationship("Order", back_populates="items")
+
+
+class OrderStatusHistory(Base):
+    __tablename__ = "order_status_history"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), nullable=False)
+    old_status: Mapped[str | None] = mapped_column(String(24))
+    new_status: Mapped[str] = mapped_column(String(24), nullable=False)
+    changed_by: Mapped[int | None] = mapped_column(Integer)  # telegram id
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    order: Mapped["Order"] = relationship("Order", back_populates="history")
+
+
+class Transaction(Base, TimestampMixin):
+    __tablename__ = "transactions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    transaction_id: Mapped[str] = mapped_column(
+        String(64), unique=True, nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending", nullable=False
+    )  # pending | completed | rejected
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"))
+    wallet_ledger_id: Mapped[int | None] = mapped_column(
+        ForeignKey("wallet_ledger.id")
+    )
+
+    user: Mapped["User"] = relationship("User")
+
+
+# ---------------------------------------------------------------- money in/out
+class DepositRequest(Base, TimestampMixin):
+    __tablename__ = "deposit_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    payment_method_id: Mapped[int] = mapped_column(
+        ForeignKey("payment_methods.id"), nullable=False
+    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
+    payment_reference: Mapped[str | None] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending", nullable=False
+    )  # pending | approved | rejected
+    reviewed_by: Mapped[int | None] = mapped_column(Integer)
+    review_note: Mapped[str | None] = mapped_column(Text)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped["User"] = relationship("User")
+    payment_method: Mapped["PaymentMethod"] = relationship("PaymentMethod")
+
+
+class WithdrawalRequest(Base, TimestampMixin):
+    __tablename__ = "withdrawal_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    payment_method_id: Mapped[int] = mapped_column(
+        ForeignKey("payment_methods.id"), nullable=False
+    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
+    account_number: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending", nullable=False
+    )  # pending | approved | rejected
+    reviewed_by: Mapped[int | None] = mapped_column(Integer)
+    review_note: Mapped[str | None] = mapped_column(Text)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped["User"] = relationship("User")
+    payment_method: Mapped["PaymentMethod"] = relationship("PaymentMethod")
+
+
+class PaymentSubmission(Base, TimestampMixin):
+    __tablename__ = "payment_submissions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"))
+    deposit_request_id: Mapped[int | None] = mapped_column(
+        ForeignKey("deposit_requests.id")
+    )
+    payment_method_id: Mapped[int] = mapped_column(
+        ForeignKey("payment_methods.id"), nullable=False
+    )
+    reference: Mapped[str | None] = mapped_column(String(128))
+    proof_note: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending", nullable=False
+    )  # pending | under_review | approved | rejected
+
+    user: Mapped["User"] = relationship("User")
+
+
+class CancellationRequest(Base, TimestampMixin):
+    __tablename__ = "cancellation_requests"
+    __table_args__ = (UniqueConstraint("order_id", name="uq_cancel_one_per_order"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("orders.id"), unique=True, nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending", nullable=False
+    )  # pending | approved | rejected
+    reviewed_by: Mapped[int | None] = mapped_column(Integer)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    order: Mapped["Order"] = relationship("Order")
+
+
+class Receipt(Base):
+    __tablename__ = "receipts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    receipt_number: Mapped[str] = mapped_column(
+        String(32), unique=True, nullable=False
+    )
+    transaction_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
+    payment_method: Mapped[str | None] = mapped_column(String(64))
+    issued_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    pdf_path: Mapped[str | None] = mapped_column(String(256))
+
+
+# ---------------------------------------------------------------- extras
+class Referral(Base, TimestampMixin):
+    __tablename__ = "referrals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    referrer_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    referred_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), unique=True, nullable=False
+    )
+    reward_amount: Mapped[Decimal | None] = mapped_column(Numeric(19, 4))
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending", nullable=False
+    )  # pending | rewarded
+
+
+class Coupon(Base, TimestampMixin):
+    __tablename__ = "coupons"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    discount_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    # percent | fixed
+    discount_value: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
+    max_uses: Mapped[int | None] = mapped_column(Integer)
+    used_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class SupportTicket(Base, TimestampMixin):
+    __tablename__ = "support_tickets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    subject: Mapped[str] = mapped_column(String(128), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), default="open", nullable=False
+    )  # open | answered | closed
+    admin_reply: Mapped[str | None] = mapped_column(Text)
+
+    user: Mapped["User"] = relationship("User")
+
+
+class Announcement(Base, TimestampMixin):
+    __tablename__ = "announcements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(128), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    title: Mapped[str] = mapped_column(String(128), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class ActivityLog(Base):
+    __tablename__ = "activity_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    details: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class SystemSetting(Base):
+    __tablename__ = "system_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )

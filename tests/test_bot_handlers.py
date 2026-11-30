@@ -1,0 +1,170 @@
+"""Bot handlers with mocked Telegram objects (no live Telegram API)."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from aiogram.filters import CommandObject
+
+from app.bot.handlers import dashboard as dashboard_h
+from app.bot.handlers import start as start_h
+from app.bot.handlers.buy import BuyStates
+from app.bot.handlers import buy as buy_h
+
+
+class FakeState:
+    def __init__(self):
+        self.data: dict = {}
+        self.state = None
+
+    async def get_data(self):
+        return dict(self.data)
+
+    async def update_data(self, **kwargs):
+        self.data.update(kwargs)
+
+    async def set_data(self, data):
+        self.data = dict(data)
+
+    async def set_state(self, state):
+        self.state = state
+
+    async def clear(self):
+        self.data = {}
+        self.state = None
+
+
+class FakeMessage:
+    def __init__(self, text="/start", user_id=601):
+        self.text = text
+        self.from_user = SimpleNamespace(id=user_id, username="tester", first_name="Tester")
+        self.sent: list = []
+        self.edited: list = []
+
+    async def answer(self, text, reply_markup=None, **kwargs):
+        self.sent.append((text, reply_markup))
+        return None
+
+    async def edit_text(self, text, reply_markup=None, **kwargs):
+        self.edited.append((text, reply_markup))
+        return None
+
+
+class FakeCallback:
+    def __init__(self, data, user_id=601):
+        self.data = data
+        self.from_user = SimpleNamespace(id=user_id, username="tester", first_name="Tester")
+        self.message = FakeMessage(user_id=user_id)
+        self.answered: list = []
+
+    async def answer(self, text=None, show_alert=False, **kwargs):
+        self.answered.append((text, show_alert, kwargs))
+        return None
+
+
+@pytest.fixture
+def fake_state():
+    return FakeState()
+
+
+async def test_start_new_user_shows_welcome(session, session_factory, fake_state):
+    msg = FakeMessage("/start", user_id=601)
+    cmd = CommandObject(prefix="/", command="start", mention=None, args=None)
+    # Simulate the middleware having registered the user already.
+    from app.services import users as users_svc  # noqa: PLC0415
+    user, created = await users_svc.get_or_create_user(session, 601, "tester", "Tester")
+    assert created is True
+    await start_h.cmd_start(
+        msg, cmd, db_user=user, lang="en",
+        session_factory=session_factory, state=fake_state, user_created=True,
+    )
+    assert msg.sent, "welcome message should be sent"
+    text = msg.sent[0][0]
+    assert "PLAY POINT" in text
+    keyboard = msg.sent[0][1]
+    assert keyboard is not None
+    # Language keyboard has Bangla + English buttons.
+    labels = [b.text for row in keyboard.inline_keyboard for b in row]
+    assert any("বাংলা" in label for label in labels)
+    assert any("English" in label for label in labels)
+
+
+async def test_start_returning_user_goes_to_dashboard(session, session_factory, fake_state):
+    from app.services import users as users_svc  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 602, "ret", "Returning")
+    msg = FakeMessage("/start", user_id=602)
+    cmd = CommandObject(prefix="/", command="start", mention=None, args=None)
+    await start_h.cmd_start(
+        msg, cmd, db_user=user, lang="en",
+        session_factory=session_factory, state=fake_state, user_created=False,
+    )
+    assert msg.sent
+    assert "Dashboard" in msg.sent[0][0]
+
+
+async def test_language_callback_switches_to_bangla(session, session_factory, fake_state):
+    from app.services import users as users_svc  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 603, "lang", "Lang")
+    cb = FakeCallback("lang:bn", user_id=603)
+    await start_h.cb_language(
+        cb, db_user=user, session_factory=session_factory, state=fake_state
+    )
+    assert cb.answered
+    assert "বাংলা" in (cb.answered[0][0] or "")
+    # The handler committed in its own session; refresh the test session's
+    # cached copy before asserting.
+    refreshed = await users_svc.get_user_by_telegram(session, 603)
+    await session.refresh(refreshed)
+    assert refreshed.language == "bn"
+    # Dashboard was rendered (edit or new message).
+    assert cb.message.edited or cb.message.sent
+
+
+async def test_buy_menu_with_no_products_shows_not_configured(session, session_factory, fake_state):
+    from app.services import users as users_svc  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 604, "buyer", "Buyer")
+    cb = FakeCallback("menu:buy", user_id=604)
+    await buy_h.cb_buy_menu(
+        cb, lang="en", session_factory=session_factory, state=fake_state
+    )
+    text = (cb.message.edited[0][0] if cb.message.edited else cb.message.sent[0][0])
+    assert "Not configured" in text
+
+
+async def test_buy_menu_lists_configured_products(session, session_factory, fake_state):
+    from app.services import users as users_svc  # noqa: PLC0415
+    from tests.conftest import make_buy_product  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 605, "buyer2", "Buyer2")
+    await make_buy_product(session, "100 Points", "10.00")
+    cb = FakeCallback("menu:buy", user_id=605)
+    await buy_h.cb_buy_menu(
+        cb, lang="en", session_factory=session_factory, state=fake_state
+    )
+    text = (cb.message.edited[0][0] if cb.message.edited else cb.message.sent[0][0])
+    assert "Choose a package" in text
+    keyboard = cb.message.edited[0][1] if cb.message.edited else cb.message.sent[0][1]
+    labels = [b.text for row in keyboard.inline_keyboard for b in row]
+    assert any("100 Points" in label for label in labels)
+
+
+async def test_dashboard_profile_renders(session, session_factory):
+    from app.services import users as users_svc  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 606, "prof", "Profile")
+    cb = FakeCallback("menu:profile", user_id=606)
+    await dashboard_h.cb_profile(cb, db_user=user, lang="en")
+    text = (cb.message.edited[0][0] if cb.message.edited else cb.message.sent[0][0])
+    assert "606" in text
+    assert "Profile" in text or "prof" in text
+
+
+async def test_all_dashboard_buttons_exist():
+    from app.bot.keyboards import dashboard_keyboard  # noqa: PLC0415
+    kb = dashboard_keyboard("en")
+    callbacks = {b.callback_data for row in kb.inline_keyboard for b in row}
+    expected = {
+        "menu:buy", "menu:sell", "menu:quick_sell", "menu:wallet",
+        "menu:paymethods", "menu:orders", "menu:activity", "menu:txhistory",
+        "menu:receipts", "menu:cancel", "menu:announcements", "menu:help",
+        "menu:language", "menu:profile",
+    }
+    assert expected.issubset(callbacks)

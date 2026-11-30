@@ -1,0 +1,868 @@
+"""PLAY POINT — web admin dashboard (FastAPI + Jinja2).
+
+Runs on localhost only (default 127.0.0.1:8000). Admins sign in with their
+Telegram ID; identity is checked against the admins table / ADMIN_IDS.
+Every number on every page comes from live database queries — nothing is
+hard-coded or invented.
+"""
+from __future__ import annotations
+
+import shutil
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import func, select
+from starlette.middleware.sessions import SessionMiddleware
+
+from app.config import Settings
+from app.models import (
+    ActivityLog,
+    Announcement,
+    CancellationRequest,
+    Coupon,
+    DepositRequest,
+    Notification,
+    Order,
+    OrderStatusHistory,
+    PaymentMethod,
+    Product,
+    ProductPrice,
+    Receipt,
+    Role,
+    SupportTicket,
+    SystemSetting,
+    Transaction,
+    User,
+    Wallet,
+    WalletLedger,
+    WithdrawalRequest,
+)
+from app.services import admin as admin_svc
+from app.services import orders as orders_svc
+from app.services import payments as payments_svc
+from app.services import products as products_svc
+from app.services import reports as reports_svc
+from app.services import users as users_svc
+from app.services import wallet as wallet_svc
+from app.utils import mask_account, money_str
+
+TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+MODULES = [
+    ("Overview", "/", "🏠"),
+    ("Users", "/users", "👥"),
+    ("Orders", "/orders", "📋"),
+    ("Buy Orders", "/orders/buy", "🛒"),
+    ("Sell Orders", "/orders/sell", "💸"),
+    ("Quick Sell Orders", "/orders/quick-sell", "⚡"),
+    ("Wallet", "/wallet", "👛"),
+    ("Deposits", "/deposits", "⬆️"),
+    ("Withdrawals", "/withdrawals", "⬇️"),
+    ("Payment Methods", "/payment-methods", "💳"),
+    ("Products", "/products", "📦"),
+    ("Pricing", "/pricing", "💰"),
+    ("Transactions", "/transactions", "🧾"),
+    ("Cancellations", "/cancellations", "🚫"),
+    ("Announcements", "/announcements", "📢"),
+    ("Support", "/support", "🎫"),
+    ("Reports & Analytics", "/reports", "📊"),
+    ("Admin Roles", "/roles", "🔑"),
+    ("Notification Settings", "/notifications", "🔔"),
+    ("System Settings", "/system", "⚙️"),
+    ("Security Logs", "/security-logs", "🛡️"),
+    ("Database Backup", "/backup", "💾"),
+]
+
+
+def _fmt(value) -> str:
+    if value is None:
+        return "—"
+    if hasattr(value, "strftime"):
+        return value.strftime("%Y-%m-%d %H:%M")
+    return str(value)
+
+
+def _table(title: str, columns: list[tuple[str, str]], rows: list[dict]) -> dict:
+    return {"title": title, "columns": columns, "rows": rows}
+
+
+def create_admin_app(session_factory, settings: Settings) -> FastAPI:
+    app = FastAPI(title="PLAY POINT — Admin Dashboard", docs_url=None, redoc_url=None)
+    app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+
+    @app.middleware("http")
+    async def auth_middleware(request: Request, call_next):
+        if request.url.path in ("/login", "/health") or request.url.path.startswith("/static"):
+            return await call_next(request)
+        if not request.session.get("admin_tid"):
+            return RedirectResponse("/login", status_code=303)
+        return await call_next(request)
+
+    # SessionMiddleware is added AFTER the auth middleware on purpose:
+    # Starlette runs middleware in reverse order of addition, so the
+    # session middleware must be added last to run FIRST (otherwise
+    # request.session is unavailable inside auth_middleware).
+    app.add_middleware(SessionMiddleware, secret_key=settings.web_secret_key)
+
+    async def admin_tid(request: Request) -> int:
+        tid = request.session.get("admin_tid")
+        if not tid:
+            raise HTTPException(status_code=303, headers={"Location": "/login"})
+        return int(tid)
+
+    async def require_perm(request: Request, code: str) -> int:
+        tid = await admin_tid(request)
+        async with session_factory() as session:
+            if not await admin_svc.has_permission(session, tid, code):
+                raise HTTPException(status_code=403, detail=f"missing permission: {code}")
+        return tid
+
+    def render(request: Request, template: str, **ctx):
+        ctx.setdefault("modules", MODULES)
+        ctx.setdefault("admin_tid", request.session.get("admin_tid"))
+        return TEMPLATES.TemplateResponse(request, template, ctx)
+
+    # ---------------------------------------------------------------- health / login
+    @app.get("/health")
+    async def health():
+        return {"status": "ok", "service": "play-point-admin"}
+
+    @app.get("/login", response_class=HTMLResponse)
+    async def login_page(request: Request):
+        return render(request, "login.html", title="Admin Login")
+
+    @app.post("/login")
+    async def login_submit(request: Request, telegram_id: str = Form(...)):
+        try:
+            tid = int(telegram_id.strip())
+        except ValueError:
+            return render(request, "login.html", title="Admin Login", error="Enter a numeric Telegram ID.")
+        async with session_factory() as session:
+            if not await admin_svc.is_admin(session, tid):
+                return render(request, "login.html", title="Admin Login", error="This Telegram ID is not an admin.")
+        request.session["admin_tid"] = tid
+        return RedirectResponse("/", status_code=303)
+
+    @app.get("/logout")
+    async def logout(request: Request):
+        request.session.clear()
+        return RedirectResponse("/login", status_code=303)
+
+    # ---------------------------------------------------------------- overview
+    @app.get("/", response_class=HTMLResponse)
+    async def overview(request: Request):
+        async with session_factory() as session:
+            stats = await admin_svc.admin_stats(session)
+            recent = await orders_svc.search_orders(session, limit=8)
+        cards = [
+            ("Total Users", stats["users"]),
+            ("Active Users", stats["active_users"]),
+            ("Total Orders", stats["orders"]),
+            ("Pending Orders", stats["pending_orders"]),
+            ("Completed Orders", stats["completed_orders"]),
+            ("Buy Orders", stats["buy_orders"]),
+            ("Sell Orders", stats["sell_orders"]),
+            ("Pending Deposits", stats["pending_deposits"]),
+            ("Pending Withdrawals", stats["pending_withdrawals"]),
+            ("Total Credits (BDT)", stats["total_credits"]),
+            ("Total Debits (BDT)", stats["total_debits"]),
+            ("Orders Today", stats["daily_orders"]),
+        ]
+        return render(request, "dashboard.html", title="Overview", cards=cards, recent=recent)
+
+    # ---------------------------------------------------------------- users
+    @app.get("/users", response_class=HTMLResponse)
+    async def users_page(request: Request, q: str = "", status: str = ""):
+        await admin_tid(request)
+        async with session_factory() as session:
+            users = await users_svc.list_users(
+                session, status=status or None, search=q or None, limit=100
+            )
+        rows = [{
+            "id": u.id, "telegram_id": u.telegram_id,
+            "username": u.username or "—", "name": u.first_name or "—",
+            "language": u.language, "status": u.status,
+            "joined": _fmt(u.created_at),
+            "url": f"/users/{u.id}",
+        } for u in users]
+        return render(request, "table.html", **_table(
+            "Users", [("telegram_id", "Telegram ID"), ("username", "Username"),
+                      ("name", "Name"), ("language", "Lang"), ("status", "Status"),
+                      ("joined", "Joined")], rows), search=q)
+
+    @app.get("/users/{user_id}", response_class=HTMLResponse)
+    async def user_detail(request: Request, user_id: int):
+        await admin_tid(request)
+        async with session_factory() as session:
+            user = await session.get(User, user_id)
+            if user is None:
+                raise HTTPException(404, "user not found")
+            summary = await wallet_svc.wallet_summary(session, user.id)
+            orders = await orders_svc.list_user_orders(session, user.id, limit=10)
+        fields = [
+            ("Telegram ID", user.telegram_id), ("Username", user.username or "—"),
+            ("Name", user.first_name or "—"), ("Language", user.language),
+            ("Status", user.status), ("Joined", _fmt(user.created_at)),
+            ("Available", f"{summary['available_str']} BDT"),
+            ("Pending", f"{summary['pending_str']} BDT"),
+        ]
+        actions = [("Suspend" if user.status == "active" else "Reactivate",
+                    f"/users/{user.id}/{'suspend' if user.status == 'active' else 'reactivate'}", True)]
+        return render(request, "detail.html", title=f"User {user.telegram_id}",
+                      fields=fields, actions=actions,
+                      sub_table=_table("Recent orders", [("order_number", "Order"), ("kind", "Kind"),
+                                        ("status", "Status"), ("total_amount", "Total")],
+                                        [{"order_number": o.order_number, "kind": o.kind,
+                                          "status": o.status, "total_amount": money_str(o.total_amount),
+                                          "url": f"/orders/{o.id}"} for o in orders]))
+
+    @app.post("/users/{user_id}/suspend")
+    async def user_suspend(request: Request, user_id: int):
+        tid = await require_perm(request, "users.suspend")
+        async with session_factory() as session:
+            await users_svc.suspend_user(session, user_id, reason=f"Suspended by admin {tid}")
+        return RedirectResponse(f"/users/{user_id}", status_code=303)
+
+    @app.post("/users/{user_id}/reactivate")
+    async def user_reactivate(request: Request, user_id: int):
+        await require_perm(request, "users.suspend")
+        async with session_factory() as session:
+            await users_svc.reactivate_user(session, user_id)
+        return RedirectResponse(f"/users/{user_id}", status_code=303)
+
+    # ---------------------------------------------------------------- orders
+    def _order_rows(orders):
+        return [{
+            "order_number": o.order_number, "kind": o.kind,
+            "category": o.category or "—", "quantity": str(o.quantity),
+            "total": money_str(o.total_amount), "status": o.status,
+            "created": _fmt(o.created_at), "url": f"/orders/{o.id}",
+        } for o in orders]
+
+    @app.get("/orders", response_class=HTMLResponse)
+    async def orders_page(request: Request, q: str = "", status: str = "", kind: str = ""):
+        await admin_tid(request)
+        async with session_factory() as session:
+            orders = await orders_svc.search_orders(
+                session, query=q or None, status=status or None, kind=kind or None, limit=100
+            )
+        return render(request, "table.html", **_table(
+            "Orders", [("order_number", "Order"), ("kind", "Kind"), ("category", "Category"),
+                       ("quantity", "Qty"), ("total", "Total BDT"), ("status", "Status"),
+                       ("created", "Created")], _order_rows(orders)), search=q)
+
+    @app.get("/orders/buy", response_class=HTMLResponse)
+    async def buy_orders_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            orders = await orders_svc.search_orders(session, kind="buy", limit=100)
+        return render(request, "table.html", **_table(
+            "Buy Orders", [("order_number", "Order"), ("quantity", "Qty"),
+                           ("total", "Total BDT"), ("status", "Status"), ("created", "Created")],
+            _order_rows(orders)))
+
+    @app.get("/orders/sell", response_class=HTMLResponse)
+    async def sell_orders_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            orders = await orders_svc.search_orders(session, kind="sell", limit=100)
+        return render(request, "table.html", **_table(
+            "Sell Orders", [("order_number", "Order"), ("category", "Category"),
+                            ("quantity", "Qty"), ("total", "Payout BDT"), ("status", "Status"),
+                            ("created", "Created")], _order_rows(orders)))
+
+    @app.get("/orders/quick-sell", response_class=HTMLResponse)
+    async def quick_sell_orders_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            orders = await orders_svc.search_orders(session, kind="quick_sell", limit=100)
+        return render(request, "table.html", **_table(
+            "Quick Sell Orders", [("order_number", "Order"), ("category", "Category"),
+                                  ("quantity", "Qty"), ("total", "Payout BDT"), ("status", "Status"),
+                                  ("created", "Created")], _order_rows(orders)))
+
+    @app.get("/orders/{order_id}", response_class=HTMLResponse)
+    async def order_detail(request: Request, order_id: int):
+        await admin_tid(request)
+        async with session_factory() as session:
+            order = await orders_svc.get_order(session, order_id)
+            if order is None:
+                raise HTTPException(404, "order not found")
+            user = await session.get(User, order.user_id)
+            history = (await session.execute(
+                select(OrderStatusHistory)
+                .where(OrderStatusHistory.order_id == order.id)
+                .order_by(OrderStatusHistory.id.desc())
+            )).scalars().all()
+        fields = [
+            ("Order", order.order_number), ("User", f"@{user.username or user.telegram_id}"),
+            ("Kind", order.kind), ("Category", order.category or "—"),
+            ("Quantity", str(order.quantity)),
+            ("Unit price", money_str(order.unit_price) if order.unit_price is not None else "—"),
+            ("Total", f"{money_str(order.total_amount)} BDT"),
+            ("Payout", money_str(order.payout_amount) if order.payout_amount is not None else "—"),
+            ("Status", order.status),
+            ("Payment ref", order.payment_reference or "—"),
+            ("Admin note", order.admin_note or "—"),
+            ("Created", _fmt(order.created_at)),
+        ]
+        actions = []
+        if order.status in ("pending", "under_review"):
+            actions = [("Approve", f"/orders/{order.id}/approve", True),
+                       ("Reject", f"/orders/{order.id}/reject", True)]
+        return render(request, "detail.html", title=f"Order {order.order_number}",
+                      fields=fields, actions=actions,
+                      sub_table=_table("Status history", [("new_status", "Status"), ("note", "Note"),
+                                        ("created", "When")],
+                                        [{"new_status": h.new_status, "note": h.note or "—",
+                                          "created": _fmt(h.created_at)} for h in history]))
+
+    @app.post("/orders/{order_id}/approve")
+    async def order_approve(request: Request, order_id: int):
+        tid = await require_perm(request, "orders.approve")
+        async with session_factory() as session:
+            order = await orders_svc.set_order_status(session, order_id, "approved", tid, note="Approved via web dashboard")
+            await admin_svc.audit(session, tid, "order.approve", f"order={order.order_number}")
+        return RedirectResponse(f"/orders/{order_id}", status_code=303)
+
+    @app.post("/orders/{order_id}/reject")
+    async def order_reject(request: Request, order_id: int):
+        tid = await require_perm(request, "orders.approve")
+        async with session_factory() as session:
+            order = await orders_svc.set_order_status(session, order_id, "rejected", tid, note="Rejected via web dashboard")
+            await admin_svc.audit(session, tid, "order.reject", f"order={order.order_number}")
+        return RedirectResponse(f"/orders/{order_id}", status_code=303)
+
+    # ---------------------------------------------------------------- wallet
+    @app.get("/wallet", response_class=HTMLResponse)
+    async def wallet_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            wallets = (await session.execute(select(Wallet).order_by(Wallet.id.desc()).limit(100))).scalars().all()
+            rows = []
+            for w in wallets:
+                user = await session.get(User, w.user_id)
+                rows.append({
+                    "user": f"@{user.username or user.telegram_id}",
+                    "available": money_str(w.available_balance),
+                    "pending": money_str(w.pending_balance),
+                    "url": f"/users/{w.user_id}",
+                })
+        return render(request, "table.html", **_table(
+            "Wallets", [("user", "User"), ("available", "Available BDT"), ("pending", "Pending BDT")], rows))
+
+    # ---------------------------------------------------------------- deposits / withdrawals
+    @app.get("/deposits", response_class=HTMLResponse)
+    async def deposits_page(request: Request, status: str = ""):
+        await admin_tid(request)
+        async with session_factory() as session:
+            stmt = select(DepositRequest).order_by(DepositRequest.id.desc()).limit(100)
+            if status:
+                stmt = stmt.where(DepositRequest.status == status)
+            rows_db = (await session.execute(stmt)).scalars().all()
+            rows = [{
+                "id": r.id, "user_id": r.user_id, "amount": money_str(r.amount),
+                "reference": r.payment_reference or "—", "status": r.status,
+                "created": _fmt(r.created_at), "url": f"/deposits/{r.id}",
+            } for r in rows_db]
+        return render(request, "table.html", **_table(
+            "Deposit Requests", [("id", "ID"), ("user_id", "User ID"), ("amount", "Amount BDT"),
+                                 ("reference", "Reference"), ("status", "Status"), ("created", "Created")], rows))
+
+    @app.get("/deposits/{dep_id}", response_class=HTMLResponse)
+    async def deposit_detail(request: Request, dep_id: int):
+        await admin_tid(request)
+        async with session_factory() as session:
+            dep = await session.get(DepositRequest, dep_id)
+            if dep is None:
+                raise HTTPException(404, "not found")
+            method = await session.get(PaymentMethod, dep.payment_method_id)
+        fields = [("ID", dep.id), ("User ID", dep.user_id),
+                  ("Method", method.name if method else "—"),
+                  ("Amount", f"{money_str(dep.amount)} BDT"),
+                  ("Reference", dep.payment_reference or "—"),
+                  ("Status", dep.status), ("Created", _fmt(dep.created_at))]
+        actions = [("Approve", f"/deposits/{dep.id}/approve", True),
+                   ("Reject", f"/deposits/{dep.id}/reject", True)] if dep.status == "pending" else []
+        return render(request, "detail.html", title=f"Deposit #{dep.id}", fields=fields, actions=actions)
+
+    @app.post("/deposits/{dep_id}/approve")
+    async def deposit_approve(request: Request, dep_id: int):
+        tid = await require_perm(request, "finance.approve")
+        async with session_factory() as session:
+            await wallet_svc.approve_deposit(session, dep_id, tid)
+        return RedirectResponse(f"/deposits/{dep_id}", status_code=303)
+
+    @app.post("/deposits/{dep_id}/reject")
+    async def deposit_reject(request: Request, dep_id: int):
+        tid = await require_perm(request, "finance.approve")
+        async with session_factory() as session:
+            await wallet_svc.reject_deposit(session, dep_id, tid)
+        return RedirectResponse(f"/deposits/{dep_id}", status_code=303)
+
+    @app.get("/withdrawals", response_class=HTMLResponse)
+    async def withdrawals_page(request: Request, status: str = ""):
+        await admin_tid(request)
+        async with session_factory() as session:
+            stmt = select(WithdrawalRequest).order_by(WithdrawalRequest.id.desc()).limit(100)
+            if status:
+                stmt = stmt.where(WithdrawalRequest.status == status)
+            rows_db = (await session.execute(stmt)).scalars().all()
+            rows = [{
+                "id": r.id, "user_id": r.user_id, "amount": money_str(r.amount),
+                "account": mask_account(r.account_number), "status": r.status,
+                "created": _fmt(r.created_at), "url": f"/withdrawals/{r.id}",
+            } for r in rows_db]
+        return render(request, "table.html", **_table(
+            "Withdrawal Requests", [("id", "ID"), ("user_id", "User ID"), ("amount", "Amount BDT"),
+                                    ("account", "Account"), ("status", "Status"), ("created", "Created")], rows))
+
+    @app.get("/withdrawals/{wd_id}", response_class=HTMLResponse)
+    async def withdrawal_detail(request: Request, wd_id: int):
+        await admin_tid(request)
+        async with session_factory() as session:
+            wd = await session.get(WithdrawalRequest, wd_id)
+            if wd is None:
+                raise HTTPException(404, "not found")
+            method = await session.get(PaymentMethod, wd.payment_method_id)
+        fields = [("ID", wd.id), ("User ID", wd.user_id),
+                  ("Method", method.name if method else "—"),
+                  ("Amount", f"{money_str(wd.amount)} BDT"),
+                  ("Account", mask_account(wd.account_number)),
+                  ("Status", wd.status), ("Created", _fmt(wd.created_at))]
+        actions = [("Approve", f"/withdrawals/{wd.id}/approve", True),
+                   ("Reject", f"/withdrawals/{wd.id}/reject", True)] if wd.status == "pending" else []
+        return render(request, "detail.html", title=f"Withdrawal #{wd.id}", fields=fields, actions=actions)
+
+    @app.post("/withdrawals/{wd_id}/approve")
+    async def withdrawal_approve(request: Request, wd_id: int):
+        tid = await require_perm(request, "finance.approve")
+        async with session_factory() as session:
+            await wallet_svc.approve_withdrawal(session, wd_id, tid)
+        return RedirectResponse(f"/withdrawals/{wd_id}", status_code=303)
+
+    @app.post("/withdrawals/{wd_id}/reject")
+    async def withdrawal_reject(request: Request, wd_id: int):
+        tid = await require_perm(request, "finance.approve")
+        async with session_factory() as session:
+            await wallet_svc.reject_withdrawal(session, wd_id, tid)
+        return RedirectResponse(f"/withdrawals/{wd_id}", status_code=303)
+
+    # ---------------------------------------------------------------- payment methods / products / pricing
+    @app.get("/payment-methods", response_class=HTMLResponse)
+    async def payment_methods_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            methods = await payments_svc.list_payment_methods(session, active_only=False)
+        rows = [{
+            "name": m.name, "account_name": m.account_name or "—",
+            "account": mask_account(m.account_number),
+            "active": "yes" if m.is_active else "no",
+        } for m in methods]
+        return render(request, "table.html", **_table(
+            "Payment Methods", [("name", "Method"), ("account_name", "Account Name"),
+                                ("account", "Account"), ("active", "Active")], rows),
+            add_form="/payment-methods/add",
+            add_fields=[("name", "Method name"), ("account_name", "Account name"),
+                        ("account_number", "Account number"), ("instructions", "Instructions")])
+
+    @app.post("/payment-methods/add")
+    async def payment_method_add(
+        request: Request, name: str = Form(...), account_name: str = Form(""),
+        account_number: str = Form(""), instructions: str = Form(""),
+    ):
+        await require_perm(request, "payments.manage")
+        async with session_factory() as session:
+            await payments_svc.create_payment_method(
+                session, name, account_name or None, account_number or None,
+                instructions or None,
+            )
+        return RedirectResponse("/payment-methods", status_code=303)
+
+    @app.get("/products", response_class=HTMLResponse)
+    async def products_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            products = await products_svc.list_products(session, active_only=False)
+        rows = []
+        for p in products:
+            price = await products_svc.get_active_price(session, p.id)
+            rows.append({
+                "name": p.name, "kind": p.kind,
+                "buy_price": money_str(price.buy_price) if price and price.buy_price is not None else "not set",
+                "sell_rate": money_str(price.sell_rate) if price and price.sell_rate is not None else "not set",
+                "active": "yes" if p.is_active else "no",
+            })
+        return render(request, "table.html", **_table(
+            "Products", [("name", "Product"), ("kind", "Kind"), ("buy_price", "Buy price BDT"),
+                         ("sell_rate", "Sell rate BDT"), ("active", "Active")], rows),
+            add_form="/products/add",
+            add_fields=[("name", "Product name"), ("kind", "Kind (buy / play_credit / gpc)")])
+
+    @app.post("/products/add")
+    async def product_add(request: Request, name: str = Form(...), kind: str = Form(...)):
+        await require_perm(request, "products.manage")
+        async with session_factory() as session:
+            await products_svc.create_product(session, name.strip(), kind.strip())
+        return RedirectResponse("/products", status_code=303)
+
+    @app.get("/pricing", response_class=HTMLResponse)
+    async def pricing_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            prices = (await session.execute(select(ProductPrice).order_by(ProductPrice.id.desc()).limit(100))).scalars().all()
+            rows = []
+            for pr in prices:
+                product = await session.get(Product, pr.product_id)
+                rows.append({
+                    "product": product.name if product else f"#{pr.product_id}",
+                    "min_qty": str(pr.min_qty), "max_qty": str(pr.max_qty),
+                    "buy_price": money_str(pr.buy_price) if pr.buy_price is not None else "not set",
+                    "sell_rate": money_str(pr.sell_rate) if pr.sell_rate is not None else "not set",
+                    "active": "yes" if pr.is_active else "no",
+                })
+            products = await products_svc.list_products(session, active_only=False)
+        return render(request, "table.html", **_table(
+            "Pricing", [("product", "Product"), ("min_qty", "Min qty"), ("max_qty", "Max qty"),
+                        ("buy_price", "Buy price BDT"), ("sell_rate", "Sell rate BDT"),
+                        ("active", "Active")], rows),
+            add_form="/pricing/add",
+            add_fields=[("product_id", "Product ID"), ("buy_price", "Buy price (blank = none)"),
+                        ("sell_rate", "Sell rate (blank = none)"),
+                        ("min_qty", "Min qty"), ("max_qty", "Max qty")])
+
+    @app.post("/pricing/add")
+    async def pricing_add(
+        request: Request, product_id: str = Form(...), buy_price: str = Form(""),
+        sell_rate: str = Form(""), min_qty: str = Form("1"), max_qty: str = Form("1000"),
+    ):
+        await require_perm(request, "pricing.manage")
+        async with session_factory() as session:
+            await products_svc.set_price(
+                session, int(product_id),
+                buy_price=buy_price.strip() or None,
+                sell_rate=sell_rate.strip() or None,
+                min_qty=min_qty.strip() or "1",
+                max_qty=max_qty.strip() or "1000",
+            )
+        return RedirectResponse("/pricing", status_code=303)
+
+    # ---------------------------------------------------------------- transactions
+    @app.get("/transactions", response_class=HTMLResponse)
+    async def transactions_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            txns = await wallet_svc.list_transactions(session, limit=100)
+        rows = [{
+            "transaction_id": t.transaction_id, "user_id": t.user_id,
+            "kind": t.kind, "amount": money_str(t.amount),
+            "status": t.status, "created": _fmt(t.created_at),
+        } for t in txns]
+        return render(request, "table.html", **_table(
+            "Transactions", [("transaction_id", "Transaction"), ("user_id", "User ID"),
+                             ("kind", "Kind"), ("amount", "Amount BDT"), ("status", "Status"),
+                             ("created", "Created")], rows))
+
+    # ---------------------------------------------------------------- cancellations
+    @app.get("/cancellations", response_class=HTMLResponse)
+    async def cancellations_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            reqs = (await session.execute(
+                select(CancellationRequest).order_by(CancellationRequest.id.desc()).limit(100)
+            )).scalars().all()
+            rows = []
+            for r in reqs:
+                order = await session.get(Order, r.order_id)
+                rows.append({
+                    "id": r.id, "order": order.order_number if order else f"#{r.order_id}",
+                    "reason": (r.reason or "")[:60], "status": r.status,
+                    "created": _fmt(r.created_at), "url": f"/cancellations/{r.id}",
+                })
+        return render(request, "table.html", **_table(
+            "Cancellation Requests", [("id", "ID"), ("order", "Order"), ("reason", "Reason"),
+                                      ("status", "Status"), ("created", "Created")], rows))
+
+    @app.get("/cancellations/{req_id}", response_class=HTMLResponse)
+    async def cancellation_detail(request: Request, req_id: int):
+        await admin_tid(request)
+        async with session_factory() as session:
+            req = await session.get(CancellationRequest, req_id)
+            if req is None:
+                raise HTTPException(404, "not found")
+            order = await session.get(Order, req.order_id)
+        fields = [("ID", req.id), ("Order", order.order_number if order else "—"),
+                  ("User ID", req.user_id), ("Reason", req.reason),
+                  ("Status", req.status), ("Created", _fmt(req.created_at))]
+        actions = [("Approve cancellation", f"/cancellations/{req.id}/approve", True),
+                   ("Reject cancellation", f"/cancellations/{req.id}/reject", True)] if req.status == "pending" else []
+        return render(request, "detail.html", title=f"Cancellation #{req.id}", fields=fields, actions=actions)
+
+    @app.post("/cancellations/{req_id}/approve")
+    async def cancellation_approve(request: Request, req_id: int):
+        tid = await require_perm(request, "orders.approve")
+        async with session_factory() as session:
+            await orders_svc.review_cancellation(session, req_id, tid, approve=True)
+        return RedirectResponse(f"/cancellations/{req_id}", status_code=303)
+
+    @app.post("/cancellations/{req_id}/reject")
+    async def cancellation_reject(request: Request, req_id: int):
+        tid = await require_perm(request, "orders.approve")
+        async with session_factory() as session:
+            await orders_svc.review_cancellation(session, req_id, tid, approve=False)
+        return RedirectResponse(f"/cancellations/{req_id}", status_code=303)
+
+    # ---------------------------------------------------------------- announcements / support
+    @app.get("/announcements", response_class=HTMLResponse)
+    async def announcements_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            rows_db = (await session.execute(
+                select(Announcement).order_by(Announcement.id.desc()).limit(50)
+            )).scalars().all()
+        rows = [{"title": a.title, "body": (a.body or "")[:80],
+                 "active": "yes" if a.is_active else "no", "created": _fmt(a.created_at)}
+                for a in rows_db]
+        return render(request, "table.html", **_table(
+            "Announcements", [("title", "Title"), ("body", "Body"),
+                              ("active", "Active"), ("created", "Created")], rows),
+            add_form="/announcements/add",
+            add_fields=[("title", "Title"), ("body", "Message")])
+
+    @app.post("/announcements/add")
+    async def announcement_add(request: Request, title: str = Form(...), body: str = Form(...)):
+        tid = await require_perm(request, "announcements.manage")
+        async with session_factory() as session:
+            session.add(Announcement(title=title.strip(), body=body.strip(), created_by=tid))
+            await session.commit()
+        return RedirectResponse("/announcements", status_code=303)
+
+    @app.get("/support", response_class=HTMLResponse)
+    async def support_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            tickets = (await session.execute(
+                select(SupportTicket).order_by(SupportTicket.id.desc()).limit(100)
+            )).scalars().all()
+        rows = [{
+            "id": t.id, "user_id": t.user_id, "subject": t.subject,
+            "status": t.status, "created": _fmt(t.created_at),
+            "url": f"/support/{t.id}",
+        } for t in tickets]
+        return render(request, "table.html", **_table(
+            "Support Tickets", [("id", "ID"), ("user_id", "User ID"), ("subject", "Subject"),
+                                ("status", "Status"), ("created", "Created")], rows))
+
+    @app.get("/support/{ticket_id}", response_class=HTMLResponse)
+    async def support_detail(request: Request, ticket_id: int):
+        await admin_tid(request)
+        async with session_factory() as session:
+            ticket = await session.get(SupportTicket, ticket_id)
+            if ticket is None:
+                raise HTTPException(404, "not found")
+        fields = [("ID", ticket.id), ("User ID", ticket.user_id),
+                  ("Subject", ticket.subject), ("Message", ticket.message),
+                  ("Status", ticket.status),
+                  ("Admin reply", ticket.admin_reply or "—"),
+                  ("Created", _fmt(ticket.created_at))]
+        actions = [("Close ticket", f"/support/{ticket.id}/close", True)] if ticket.status != "closed" else []
+        return render(request, "detail.html", title=f"Ticket #{ticket.id}",
+                      fields=fields, actions=actions,
+                      reply_form=f"/support/{ticket.id}/reply")
+
+    @app.post("/support/{ticket_id}/reply")
+    async def support_reply(request: Request, ticket_id: int, reply: str = Form(...)):
+        tid = await require_perm(request, "support.answer")
+        async with session_factory() as session:
+            ticket = await session.get(SupportTicket, ticket_id)
+            if ticket is None:
+                raise HTTPException(404, "not found")
+            ticket.admin_reply = reply.strip()
+            ticket.status = "answered"
+            await session.commit()
+            await admin_svc.audit(session, tid, "support.answer", f"ticket={ticket_id}")
+        return RedirectResponse(f"/support/{ticket_id}", status_code=303)
+
+    @app.post("/support/{ticket_id}/close")
+    async def support_close(request: Request, ticket_id: int):
+        await require_perm(request, "support.answer")
+        async with session_factory() as session:
+            ticket = await session.get(SupportTicket, ticket_id)
+            if ticket is None:
+                raise HTTPException(404, "not found")
+            ticket.status = "closed"
+            await session.commit()
+        return RedirectResponse(f"/support/{ticket_id}", status_code=303)
+
+    # ---------------------------------------------------------------- reports
+    @app.get("/reports", response_class=HTMLResponse)
+    async def reports_page(request: Request):
+        await admin_tid(request)
+        now = datetime.now()
+        async with session_factory() as session:
+            stats = await admin_svc.admin_stats(session)
+            daily = await reports_svc.daily_report(session, now)
+            monthly = await reports_svc.monthly_report(session, now.year, now.month)
+        fields = [
+            ("Today — orders", daily["orders"]),
+            ("Today — completed", daily["completed_orders"]),
+            ("Today — volume (BDT)", daily["completed_volume_bdt"]),
+            ("Today — new users", daily["new_users"]),
+            ("Month — orders", monthly["orders"]),
+            ("Month — completed", monthly["completed_orders"]),
+            ("Month — volume (BDT)", monthly["completed_volume_bdt"]),
+            ("Total users", stats["users"]),
+            ("Total orders", stats["orders"]),
+        ]
+        return render(request, "detail.html", title="Reports & Analytics",
+                      fields=fields, actions=[],
+                      downloads=[("Orders CSV", "/reports/orders.csv"),
+                                 ("Transactions CSV", "/reports/transactions.csv"),
+                                 ("Users CSV", "/reports/users.csv")])
+
+    @app.get("/reports/orders.csv")
+    async def reports_orders_csv(request: Request):
+        await require_perm(request, "reports.export")
+        async with session_factory() as session:
+            content = await reports_svc.orders_csv(session)
+        from fastapi.responses import PlainTextResponse  # noqa: PLC0415
+        return PlainTextResponse(content, media_type="text/csv",
+                                 headers={"Content-Disposition": "attachment; filename=orders.csv"})
+
+    @app.get("/reports/transactions.csv")
+    async def reports_transactions_csv(request: Request):
+        await require_perm(request, "reports.export")
+        async with session_factory() as session:
+            content = await reports_svc.transactions_csv(session)
+        from fastapi.responses import PlainTextResponse  # noqa: PLC0415
+        return PlainTextResponse(content, media_type="text/csv",
+                                 headers={"Content-Disposition": "attachment; filename=transactions.csv"})
+
+    @app.get("/reports/users.csv")
+    async def reports_users_csv(request: Request):
+        await require_perm(request, "reports.export")
+        async with session_factory() as session:
+            content = await reports_svc.users_csv(session)
+        from fastapi.responses import PlainTextResponse  # noqa: PLC0415
+        return PlainTextResponse(content, media_type="text/csv",
+                                 headers={"Content-Disposition": "attachment; filename=users.csv"})
+
+    # ---------------------------------------------------------------- roles
+    @app.get("/roles", response_class=HTMLResponse)
+    async def roles_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            roles = (await session.execute(select(Role).order_by(Role.id))).scalars().all()
+        rows = [{"name": r.name, "description": r.description or "—"} for r in roles]
+        return render(request, "table.html", **_table(
+            "Admin Roles", [("name", "Role"), ("description", "Description")], rows),
+            add_form="/roles/grant",
+            add_fields=[("telegram_id", "Telegram ID"), ("role", "Role (super_admin / admin / order_manager / finance_manager / support_manager)")])
+
+    @app.post("/roles/grant")
+    async def role_grant(request: Request, telegram_id: str = Form(...), role: str = Form(...)):
+        tid = await require_perm(request, "roles.manage")
+        async with session_factory() as session:
+            await admin_svc.grant_role(session, int(telegram_id.strip()), role.strip())
+            await admin_svc.audit(session, tid, "roles.grant", f"user={telegram_id} role={role}")
+        return RedirectResponse("/roles", status_code=303)
+
+    # ---------------------------------------------------------------- notifications
+    @app.get("/notifications", response_class=HTMLResponse)
+    async def notifications_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            notes = (await session.execute(
+                select(Notification).order_by(Notification.id.desc()).limit(50)
+            )).scalars().all()
+        rows = [{"user_id": n.user_id, "title": n.title,
+                 "read": "yes" if n.is_read else "no", "created": _fmt(n.created_at)}
+                for n in notes]
+        return render(request, "table.html", **_table(
+            "Notifications", [("user_id", "User ID"), ("title", "Title"),
+                              ("read", "Read"), ("created", "Created")], rows),
+            add_form="/notifications/broadcast",
+            add_fields=[("title", "Title"), ("body", "Message (sent to ALL users)")])
+
+    @app.post("/notifications/broadcast")
+    async def notification_broadcast(
+        request: Request, title: str = Form(...), body: str = Form(...),
+    ):
+        tid = await require_perm(request, "announcements.manage")
+        async with session_factory() as session:
+            users = (await session.execute(select(User.id))).scalars().all()
+            for uid in users:
+                session.add(Notification(user_id=uid, title=title.strip(), body=body.strip()))
+            await session.commit()
+            await admin_svc.audit(session, tid, "notifications.broadcast", title.strip())
+        return RedirectResponse("/notifications", status_code=303)
+
+    # ---------------------------------------------------------------- system / logs / backup
+    @app.get("/system", response_class=HTMLResponse)
+    async def system_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            settings_rows = (await session.execute(
+                select(SystemSetting).order_by(SystemSetting.key)
+            )).scalars().all()
+        fields = [(s.key, s.value) for s in settings_rows]
+        return render(request, "detail.html", title="System Settings",
+                      fields=fields, actions=[],
+                      toggle_maintenance=True)
+
+    @app.post("/system/maintenance")
+    async def system_maintenance(request: Request, value: str = Form(...)):
+        tid = await require_perm(request, "system.manage")
+        async with session_factory() as session:
+            await admin_svc.set_setting(session, "maintenance_mode", value)
+            await admin_svc.audit(session, tid, "system.maintenance", value)
+        return RedirectResponse("/system", status_code=303)
+
+    @app.get("/security-logs", response_class=HTMLResponse)
+    async def security_logs_page(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            logs = (await session.execute(
+                select(ActivityLog).order_by(ActivityLog.id.desc()).limit(200)
+            )).scalars().all()
+        rows = [{"user_id": l.user_id or "—", "action": l.action,
+                 "details": (l.details or "")[:80], "created": _fmt(l.created_at)}
+                for l in logs]
+        return render(request, "table.html", **_table(
+            "Security & Activity Logs", [("user_id", "User ID"), ("action", "Action"),
+                                         ("details", "Details"), ("created", "Created")], rows))
+
+    @app.get("/backup", response_class=HTMLResponse)
+    async def backup_page(request: Request):
+        await admin_tid(request)
+        db_url = settings.database_url
+        db_path = None
+        if db_url.startswith("sqlite"):
+            db_path = db_url.split("sqlite+aiosqlite:///")[-1].split("?")[0]
+        return render(request, "detail.html", title="Database Backup",
+                      fields=[("Database URL", db_url),
+                              ("SQLite file", db_path or "— (PostgreSQL target)"),
+                              ("Note", "Backups are taken on demand. For PostgreSQL use pg_dump; for SQLite download the file below.")],
+                      actions=[],
+                      downloads=[("Download SQLite database", "/backup/download")] if db_path else [])
+
+    @app.get("/backup/download")
+    async def backup_download(request: Request):
+        await require_perm(request, "system.manage")
+        db_url = settings.database_url
+        if not db_url.startswith("sqlite"):
+            raise HTTPException(400, "SQLite backup only; use pg_dump for PostgreSQL")
+        db_path = db_url.split("sqlite+aiosqlite:///")[-1].split("?")[0]
+        path = Path(db_path)
+        if not path.exists():
+            raise HTTPException(404, "database file not found")
+        copy = Path("data") / f"play_point-backup-{datetime.now().strftime('%Y%m%d-%H%M%S')}.db"
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, copy)
+        return FileResponse(str(copy), filename=copy.name)
+
+    return app

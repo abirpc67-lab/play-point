@@ -1,0 +1,182 @@
+"""PLAY POINT — bilingual strings (Bangla + English).
+
+Every user-facing bot message goes through :func:`t`. Add a key here first,
+then use it — never hard-code user-facing text in handlers.
+"""
+from __future__ import annotations
+
+STRINGS: dict[str, dict[str, str]] = {
+    "welcome": {
+        "en": "👋 Welcome to PLAY POINT!\n\nBuy and sell Play Points safely — wallet, orders and receipts, all in one place.\n\nChoose your language / ভাষা বেছে নিন:",
+        "bn": "👋 PLAY POINT-এ স্বাগতম!\n\nনিরাপদে Play Point কিনুন আর বিক্রি করুন — ওয়ালেট, অর্ডার আর রসিদ, সব এক জায়গায়।\n\nChoose your language / ভাষা বেছে নিন:",
+    },
+    "language_set": {
+        "en": "✅ Language set to English.",
+        "bn": "✅ ভাষা বাংলা করা হয়েছে।",
+    },
+    "choose_language": {
+        "en": "🌐 Choose your language:",
+        "bn": "🌐 ভাষা বেছে নিন:",
+    },
+    "dashboard_title": {
+        "en": "🏠 PLAY POINT Dashboard",
+        "bn": "🏠 PLAY POINT ড্যাশবোর্ড",
+    },
+    "dashboard_body": {
+        "en": "💰 Balance: {balance} BDT (Pending: {pending} BDT)\n📋 Orders: {orders}  •  🎫 Tickets: {tickets}\n\nPick an option below:",
+        "bn": "💰 ব্যালেন্স: {balance} BDT (Pending: {pending} BDT)\n📋 অর্ডার: {orders}  •  🎫 টিকিট: {tickets}\n\nনিচে থেকে বেছে নিন:",
+    },
+    "back": {"en": "⬅️ Back", "bn": "⬅️ ফিরে যান"},
+    "home": {"en": "🏠 Home", "bn": "🏠 হোম"},
+    "cancel": {"en": "❌ Cancel", "bn": "❌ বাতিল"},
+    "confirm": {"en": "✅ Confirm", "bn": "✅ নিশ্চিত করুন"},
+    "menu_buy": {"en": "🛒 Buy Play Points", "bn": "🛒 Play Point কিনুন"},
+    "menu_sell": {"en": "💸 Sell Play Points", "bn": "💸 Play Point বিক্রি করুন"},
+    "menu_quick_sell": {"en": "⚡ Quick Sell", "bn": "⚡ Quick Sell"},
+    "menu_wallet": {"en": "👛 Wallet", "bn": "👛 ওয়ালেট"},
+    "menu_payment_methods": {"en": "💳 Payment Methods", "bn": "💳 পেমেন্ট মাধ্যম"},
+    "menu_my_orders": {"en": "📋 My Orders", "bn": "📋 আমার অর্ডার"},
+    "menu_my_activity": {"en": "📜 My Activity", "bn": "📜 আমার কার্যকলাপ"},
+    "menu_tx_history": {"en": "🧾 Transaction History", "bn": "🧾 লেনদেনের ইতিহাস"},
+    "menu_receipt": {"en": "📄 Transaction Receipt", "bn": "📄 লেনদেনের রসিদ"},
+    "menu_cancel_order": {"en": "🚫 Order Cancellation", "bn": "🚫 অর্ডার বাতিল"},
+    "menu_announcements": {"en": "📢 Announcements", "bn": "📢 ঘোষণা"},
+    "menu_help": {"en": "❓ Help & Support", "bn": "❓ সাহায্য ও সাপোর্ট"},
+    "menu_language": {"en": "🌐 Language Settings", "bn": "🌐 ভাষা সেটিংস"},
+    "menu_profile": {"en": "👤 My Profile", "bn": "👤 আমার প্রোফাইল"},
+    "not_configured": {
+        "en": "⚠️ Not configured yet — the admin has not set up any packages / rates yet. Please check back later.",
+        "bn": "⚠️ এখনো সেট করা হয়নি — অ্যাডমিন এখনো কোনো প্যাকেজ / রেট সেট করেননি। পরে আবার দেখুন।",
+    },
+    "choose_package": {
+        "en": "📦 Choose a package:",
+        "bn": "📦 প্যাকেজ বেছে নিন:",
+    },
+    "enter_quantity": {
+        "en": "🔢 Enter quantity (min {min_q} – max {max_q}):",
+        "bn": "🔢 পরিমাণ লিখুন (সর্বনিম্ন {min_q} – সর্বোচ্চ {max_q}):",
+    },
+    "invalid_quantity": {
+        "en": "❌ Invalid quantity. Send a positive number.",
+        "bn": "❌ ভুল পরিমাণ। একটি ধনাত্মক সংখ্যা পাঠান।",
+    },
+    "enter_payment_ref": {
+        "en": "💳 Pay {amount} BDT via {method} ({account}).\n\nThen send your payment reference / transaction ID here:",
+        "bn": "💳 {method} ({account}) দিয়ে {amount} BDT পাঠান।\n\nতারপর আপনার পেমেন্ট রেফারেন্স / ট্রানজাকশন আইডি এখানে পাঠান:",
+    },
+    "order_created": {
+        "en": "✅ Order created!\n🆔 Order ID: {order_id}\n💰 Total: {amount} BDT\n📌 Status: Pending\n\nThe admin will verify your payment and update the status.",
+        "bn": "✅ অর্ডার তৈরি হয়েছে!\n🆔 অর্ডার আইডি: {order_id}\n💰 মোট: {amount} BDT\n📌 স্ট্যাটাস: Pending\n\nঅ্যাডমিন আপনার পেমেন্ট যাচাই করে স্ট্যাটাস জানাবেন।",
+    },
+    "sell_estimated": {
+        "en": "💰 Estimated payout: {payout} BDT\n(rate {rate} BDT per point)\n\nConfirm this sell order?",
+        "bn": "💰 আনুমানিক পেমেন্ট: {payout} BDT\n(রেট {rate} BDT প্রতি পয়েন্ট)\n\nএই বিক্রির অর্ডারটি নিশ্চিত করবেন?",
+    },
+    "duplicate_blocked": {
+        "en": "⚠️ You already have a pending order like this. Please wait for the admin or cancel it first.",
+        "bn": "⚠️ আপনার এরকম একটি pending অর্ডার ইতিমধ্যে আছে। অ্যাডমিনের অপেক্ষা করুন বা আগেরটি বাতিল করুন।",
+    },
+    "wallet_title": {
+        "en": "👛 Wallet\n\n💰 Available: {balance} BDT\n⏳ Pending: {pending} BDT\n⬆️ Total Credits: {credits} BDT\n⬇️ Total Debits: {debits} BDT",
+        "bn": "👛 ওয়ালেট\n\n💰 ব্যালেন্স: {balance} BDT\n⏳ Pending: {pending} BDT\n⬆️ মোট ক্রেডিট: {credits} BDT\n⬇️ মোট ডেবিট: {debits} BDT",
+    },
+    "enter_deposit_amount": {
+        "en": "💵 Enter deposit amount (BDT):",
+        "bn": "💵 ডিপোজিটের পরিমাণ লিখুন (BDT):",
+    },
+    "deposit_created": {
+        "en": "✅ Deposit request created!\n💰 Amount: {amount} BDT\n📌 Status: Pending\n\nPay via {method} and send your reference. The admin will approve it.",
+        "bn": "✅ ডিপোজিটের আবেদন তৈরি হয়েছে!\n💰 পরিমাণ: {amount} BDT\n📌 স্ট্যাটাস: Pending\n\n{method} দিয়ে পাঠিয়ে রেফারেন্স দিন। অ্যাডমিন অনুমোদন দেবেন।",
+    },
+    "enter_withdraw_amount": {
+        "en": "💵 Enter withdrawal amount (BDT). Available: {balance} BDT:",
+        "bn": "💵 উত্তোলনের পরিমাণ লিখুন (BDT)। ব্যালেন্স: {balance} BDT:",
+    },
+    "insufficient_balance": {
+        "en": "❌ Not enough balance. Available: {balance} BDT.",
+        "bn": "❌ পর্যাপ্ত ব্যালেন্স নেই। ব্যালেন্স: {balance} BDT।",
+    },
+    "withdraw_created": {
+        "en": "✅ Withdrawal request created!\n💰 Amount: {amount} BDT\n📌 Status: Pending\n\nThe admin will review and send the money.",
+        "bn": "✅ উত্তোলনের আবেদন তৈরি হয়েছে!\n💰 পরিমাণ: {amount} BDT\n📌 স্ট্যাটাস: Pending\n\nঅ্যাডমিন যাচাই করে টাকা পাঠাবেন।",
+    },
+    "no_orders": {
+        "en": "📋 You have no orders yet.",
+        "bn": "📋 আপনার এখনো কোনো অর্ডার নেই।",
+    },
+    "no_transactions": {
+        "en": "🧾 No transactions yet.",
+        "bn": "🧾 এখনো কোনো লেনদেন নেই।",
+    },
+    "cancel_reason": {
+        "en": "✍️ Please write the reason for cancelling order {order_id}:",
+        "bn": "✍️ অর্ডার {order_id} বাতিলের কারণ লিখুন:",
+    },
+    "cancel_requested": {
+        "en": "✅ Cancellation request sent for order {order_id}. The admin will review it.",
+        "bn": "✅ অর্ডার {order_id} বাতিলের আবেদন পাঠানো হয়েছে। অ্যাডমিন যাচাই করবেন।",
+    },
+    "cancel_not_allowed": {
+        "en": "❌ This order cannot be cancelled (status: {status}). Only Pending / Under Review orders can be cancelled.",
+        "bn": "❌ এই অর্ডার বাতিল করা যাবে না (স্ট্যাটাস: {status})। শুধু Pending / Under Review অর্ডার বাতিল করা যায়।",
+    },
+    "help_text": {
+        "en": "❓ Help & Support\n\n• Buy/Sell: choose a package, pay, send the reference.\n• Wallet: deposit, withdraw, history.\n• Problems? Open a support ticket below and an admin will reply.",
+        "bn": "❓ সাহায্য ও সাপোর্ট\n\n• কেনা/বেচা: প্যাকেজ বেছে পেমেন্ট করে রেফারেন্স দিন।\n• ওয়ালেট: ডিপোজিট, উত্তোলন, ইতিহাস।\n• সমস্যা হলে নিচে সাপোর্ট টিকিট খুলুন, অ্যাডমিন উত্তর দেবেন।",
+    },
+    "profile_text": {
+        "en": "👤 My Profile\n\n🆔 Telegram ID: {tid}\n👤 Name: {name}\n🌐 Language: {language}\n📌 Status: {status}\n📅 Joined: {joined}",
+        "bn": "👤 আমার প্রোফাইল\n\n🆔 Telegram ID: {tid}\n👤 নাম: {name}\n🌐 ভাষা: {language}\n📌 স্ট্যাটাস: {status}\n📅 যোগদান: {joined}",
+    },
+    "maintenance": {
+        "en": "🛠️ PLAY POINT is under maintenance right now. Please try again later.",
+        "bn": "🛠️ PLAY POINT এখন রক্ষণাবেক্ষণে আছে। পরে আবার চেষ্টা করুন।",
+    },
+    "suspended": {
+        "en": "🚫 Your account is suspended. Contact support for help.",
+        "bn": "🚫 আপনার অ্যাকাউন্ট স্থগিত আছে। সাহায্যের জন্য সাপোর্টে যোগাযোগ করুন।",
+    },
+    "admin_only": {
+        "en": "⛔ This is for admins only.",
+        "bn": "⛔ এটি শুধু অ্যাডমিনদের জন্য।",
+    },
+    "admin_dashboard": {
+        "en": "🛠️ Admin Dashboard\n\n👥 Users: {users} (Active: {active})\n📋 Orders: {orders} | Pending: {pending} | Completed: {completed} | Cancelled: {cancelled}\n⬆️ Deposit requests: {deposits} | ⬇️ Withdrawal requests: {withdrawals}\n⬆️ Total Credit: {credits} ({credits_bdt} BDT)\n⬇️ Total Debit: {debits} ({debits_bdt} BDT)\n📅 Daily report: {daily} | 🗓️ Monthly report: {monthly}",
+        "bn": "🛠️ অ্যাডমিন ড্যাশবোর্ড\n\n👥 ব্যবহারকারী: {users} (সক্রিয়: {active})\n📋 অর্ডার: {orders} | Pending: {pending} | Completed: {completed} | Cancelled: {cancelled}\n⬆️ ডিপোজিট অনুরোধ: {deposits} | ⬇️ উত্তোলন অনুরোধ: {withdrawals}\n⬆️ মোট ক্রেডিট: {credits} ({credits_bdt} BDT)\n⬇️ মোট ডেবিট: {debits} ({debits_bdt} BDT)\n📅 দৈনিক রিপোর্ট: {daily} | 🗓️ মাসিক রিপোর্ট: {monthly}",
+    },
+    "unknown": {"en": "❓ I did not understand that. Use /start to open the menu.", "bn": "❓ বুঝতে পারিনি। মেনু খুলতে /start দিন।"},
+    "rate_limited": {
+        "en": "⏳ Too fast — please wait a moment and try again.",
+        "bn": "⏳ খুব দ্রুত হচ্ছে — একটু অপেক্ষা করে আবার চেষ্টা করুন।",
+    },
+    "error_generic": {
+        "en": "⚠️ Something went wrong. Please try again — if it continues, contact support.",
+        "bn": "⚠️ কিছু একটা সমস্যা হয়েছে। আবার চেষ্টা করুন — সমস্যা থাকলে সাপোর্টে যোগাযোগ করুন।",
+    },
+    "support_open": {
+        "en": "🎫 Support ticket opened! An admin will reply here soon.",
+        "bn": "🎫 সাপোর্ট টিকিট খোলা হয়েছে! অ্যাডমিন শীঘ্রই এখানে উত্তর দেবেন।",
+    },
+    "announcements_empty": {
+        "en": "📢 No announcements right now.",
+        "bn": "📢 এখন কোনো ঘোষণা নেই।",
+    },
+    "receipt_ready": {
+        "en": "📄 Receipt {receipt_id}\n💰 Amount: {amount} BDT\n📅 {date}",
+        "bn": "📄 রসিদ {receipt_id}\n💰 পরিমাণ: {amount} BDT\n📅 {date}",
+    },
+}
+
+
+def t(key: str, lang: str = "en", **kwargs) -> str:
+    """Translate *key* to *lang* ('bn' or 'en'), formatting kwargs."""
+    lang = lang if lang in ("bn", "en") else "en"
+    template = STRINGS.get(key, {}).get(lang) or STRINGS.get(key, {}).get("en", key)
+    try:
+        return template.format(**kwargs)
+    except KeyError:
+        return template
+
+
+def lang_display(lang: str) -> str:
+    return "বাংলা" if lang == "bn" else "English"
