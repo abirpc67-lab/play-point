@@ -7,8 +7,8 @@ from __future__ import annotations
 
 STRINGS: dict[str, dict[str, str]] = {
     "welcome": {
-        "en": "👋 Welcome to PLAY POINT!\n\nBuy and sell Play Points safely — wallet, orders and receipts, all in one place.\n\nChoose your language / ভাষা বেছে নিন:",
-        "bn": "👋 PLAY POINT-এ স্বাগতম!\n\nনিরাপদে Play Point কিনুন আর বিক্রি করুন — ওয়ালেট, অর্ডার আর রসিদ, সব এক জায়গায়।\n\nChoose your language / ভাষা বেছে নিন:",
+        "en": "👋 Welcome to PLAY POINT!\n\n🛒 Buy • Sell • Trade • Earn\n\nBuy and sell Play Points safely — wallet, orders and receipts, all in one place.\n\n✅ Trusted Transactions • 100% Safe & Secure\n\n💬 Join our groups:\n✅ Payment Proof: https://t.me/+QcDsvtIQMXxjYWI1\n🆘 Main & Support Group: https://t.me/+5ImL-ulVZQFlZGFl\n\nChoose your language / ভাষা বেছে নিন:",
+        "bn": "👋 PLAY POINT-এ স্বাগতম!\n\n🛒 Buy • Sell • Trade • Earn\n\nনিরাপদে Play Point কিনুন আর বিক্রি করুন — ওয়ালেট, অর্ডার আর রসিদ, সব এক জায়গায়।\n\n✅ Trusted Transactions • 100% Safe & Secure\n\n💬 আমাদের গ্রুপে যোগ দিন:\n✅ Payment Proof: https://t.me/+QcDsvtIQMXxjYWI1\n🆘 Main & Support Group: https://t.me/+5ImL-ulVZQFlZGFl\n\nChoose your language / ভাষা বেছে নিন:",
     },
     "language_set": {
         "en": "✅ Language set to English.",
