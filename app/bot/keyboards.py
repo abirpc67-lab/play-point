@@ -76,16 +76,35 @@ def package_keyboard(lang: str, products: list) -> InlineKeyboardMarkup:
 
 
 def sell_category_keyboard(lang: str) -> InlineKeyboardMarkup:
+    # Only Play Credit — GPC is the same thing, removed by owner order.
     return InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(text="🎮 Play Credit", callback_data="sell:cat:play_credit"),
-            InlineKeyboardButton(text="💎 GPC", callback_data="sell:cat:gpc"),
         ],
         [
             InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),
             InlineKeyboardButton(text=t("home", lang), callback_data="nav:home"),
         ],
     ])
+
+
+def sell_country_keyboard(
+    lang: str, products: list, kind: str = "sell",
+) -> InlineKeyboardMarkup:
+    """Country list for Play Credit sell — one button per country product."""
+    prefix = "qsell:prod" if kind == "quick_sell" else "sell:prod"
+    rows = []
+    for i in range(0, len(products), 2):
+        row = [
+            InlineKeyboardButton(text=p.name, callback_data=f"{prefix}:{p.id}")
+            for p in products[i:i + 2]
+        ]
+        rows.append(row)
+    rows.append([
+        InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),
+        InlineKeyboardButton(text=t("home", lang), callback_data="nav:home"),
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def payment_method_keyboard(lang: str, methods: list, prefix: str) -> InlineKeyboardMarkup:

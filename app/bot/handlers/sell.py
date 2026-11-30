@@ -1,6 +1,6 @@
 """PLAY POINT — Sell + Quick Sell flows.
 
-category (Play Credit / GPC) -> quantity -> estimated payout -> confirm.
+Play Credit -> country -> quantity -> estimated payout -> confirm.
 Payout waits in the wallet's pending balance until an admin approves.
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ from app.bot.keyboards import (
     confirm_cancel_keyboard,
     home_keyboard,
     sell_category_keyboard,
+    sell_country_keyboard,
 )
 from app.i18n import t
 from app.models import Product
@@ -73,9 +74,27 @@ async def cb_sell_category(
             select(Product)
             .where(Product.kind == category, Product.is_active.is_(True))
             .order_by(Product.id)
-            .limit(1)
         )
-        product = result.scalar_one_or_none()
+        products = list(result.scalars().all())
+    if not products:
+        await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
+        return
+    await answer_or_edit(
+        callback,
+        "🎮 " + ("Choose the country:" if lang == "en" else "দেশ বেছে নিন:"),
+        sell_country_keyboard(lang, products, kind),
+    )
+
+
+@router.callback_query(F.data.startswith(("sell:prod:", "qsell:prod:")))
+async def cb_sell_product(
+    callback: CallbackQuery, lang: str, session_factory, state: FSMContext,
+):
+    product_id = int(callback.data.split(":")[2])
+    kind = _kind_from_prefix(callback.data)
+    await state.update_data(kind=kind)
+    async with session_factory() as session:
+        product = await session.get(Product, product_id)
         price = None
         if product is not None:
             price = await products_svc.get_active_price(session, product.id)
@@ -83,6 +102,7 @@ async def cb_sell_category(
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
         return
     await state.update_data(
+        product_id=str(product.id),
         rate=str(price.sell_rate),
         min_qty=str(price.min_qty),
         max_qty=str(price.max_qty),
@@ -90,7 +110,7 @@ async def cb_sell_category(
     await state.set_state(SellStates.quantity)
     await answer_or_edit(
         callback,
-        f"{'🎮 Play Credit' if category == 'play_credit' else '💎 GPC'}\n"
+        f"{product.name}\n"
         + t("enter_quantity", lang, min_q=price.min_qty, max_q=price.max_qty),
         back_home_keyboard(lang),
     )
@@ -126,11 +146,13 @@ async def cb_sell_confirm(
         async with session_factory() as session:
             if kind == "quick_sell":
                 order = await orders_svc.create_quick_sell(
-                    session, db_user, data["category"], Decimal(data["quantity"])
+                    session, db_user, data["category"], Decimal(data["quantity"]),
+                    product_id=int(data["product_id"]),
                 )
             else:
                 order = await orders_svc.create_sell_order(
-                    session, db_user, data["category"], Decimal(data["quantity"])
+                    session, db_user, data["category"], Decimal(data["quantity"]),
+                    product_id=int(data["product_id"]),
                 )
     except (ValidationError, orders_svc.DuplicateOrderError) as exc:
         await state.clear()

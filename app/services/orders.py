@@ -116,20 +116,28 @@ async def create_buy_order(
 
 
 async def _create_sell(
-    session, user: User, category: str, quantity, kind: str
+    session, user: User, category: str, quantity, kind: str,
+    product_id: int | None = None,
 ) -> Order:
     await require_active(user)
     if category not in SELL_CATEGORIES:
         raise ValidationError("category must be play_credit or gpc")
     quantity = to_decimal(quantity)
     # Rate comes from the configured sell product for this category.
-    result = await session.execute(
-        select(Product)
-        .where(Product.kind == category, Product.is_active.is_(True))
-        .order_by(Product.id)
-        .limit(1)
-    )
-    product = result.scalar_one_or_none()
+    # When a specific country product was picked, use it; otherwise
+    # fall back to the first active product of the category.
+    if product_id is not None:
+        product = await session.get(Product, product_id)
+        if product is None or not product.is_active or product.kind != category:
+            raise ValidationError("sell product not found")
+    else:
+        result = await session.execute(
+            select(Product)
+            .where(Product.kind == category, Product.is_active.is_(True))
+            .order_by(Product.id)
+            .limit(1)
+        )
+        product = result.scalar_one_or_none()
     if product is None:
         raise ValidationError("sell rate not configured yet — ask the admin")
     price = await _active_price(session, product.id)
@@ -174,12 +182,16 @@ async def _create_sell(
     return order
 
 
-async def create_sell_order(session, user: User, category: str, quantity) -> Order:
-    return await _create_sell(session, user, category, quantity, "sell")
+async def create_sell_order(
+    session, user: User, category: str, quantity, product_id: int | None = None,
+) -> Order:
+    return await _create_sell(session, user, category, quantity, "sell", product_id)
 
 
-async def create_quick_sell(session, user: User, category: str, quantity) -> Order:
-    return await _create_sell(session, user, category, quantity, "quick_sell")
+async def create_quick_sell(
+    session, user: User, category: str, quantity, product_id: int | None = None,
+) -> Order:
+    return await _create_sell(session, user, category, quantity, "quick_sell", product_id)
 
 
 async def set_order_status(
