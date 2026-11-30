@@ -187,6 +187,85 @@ async def test_buy_category_lists_packages(session, session_factory, fake_state)
     assert any("USA $10 Card" in label for label in labels)
 
 
+async def test_buy_accounts_category_lists_six_countries_and_email_note(session, session_factory, fake_state):
+    # Buy -> Play Points Accounts (owner order 30 Nov 20:12): same country
+    # list as Play Credits, 20 BDT per account, own email required.
+    from app.models import Category  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 660, "buyer5", "Buyer5")
+    cat = Category(name="👤 Play Points Accounts", kind="buy", sort_order=1)
+    session.add(cat)
+    await session.commit()
+    for country in ("🇺🇸 USA", "🇬🇧 UK", "🇯🇵 Japan", "🇭🇰 Hong Kong",
+                    "🇸🇦 Saudi Arabia", "🇨🇭 Switzerland"):
+        product = await products_svc.create_product(
+            session, f"{country} Play Points Account", "buy", category_id=cat.id,
+        )
+        await products_svc.set_price(
+            session, product.id, buy_price="20.00", min_qty="1", max_qty="10",
+        )
+    cb = FakeCallback(f"buy:cat:{cat.id}", user_id=660)
+    await buy_h.cb_buy_category(
+        cb, lang="en", session_factory=session_factory, state=fake_state
+    )
+    text = (cb.message.edited[0][0] if cb.message.edited else cb.message.sent[0][0])
+    assert "Choose a package" in text
+    assert "Your own email is required" in text
+    keyboard = cb.message.edited[0][1] if cb.message.edited else cb.message.sent[0][1]
+    labels = [b.text for row in keyboard.inline_keyboard for b in row]
+    for country in ("USA", "UK", "Japan", "Hong Kong", "Saudi Arabia", "Switzerland"):
+        assert any(country in label for label in labels)
+
+
+async def test_buy_accounts_package_shows_email_note(session, session_factory, fake_state):
+    from app.models import Category  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 661, "buyer6", "Buyer6")
+    cat = Category(name="👤 Play Points Accounts", kind="buy", sort_order=1)
+    session.add(cat)
+    await session.commit()
+    product = await products_svc.create_product(
+        session, "🇺🇸 USA Play Points Account", "buy", category_id=cat.id,
+    )
+    await products_svc.set_price(
+        session, product.id, buy_price="20.00", min_qty="1", max_qty="10",
+    )
+    cb = FakeCallback(f"buy:pkg:{product.id}", user_id=661)
+    await buy_h.cb_buy_package(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text = (cb.message.edited[0][0] if cb.message.edited else cb.message.sent[0][0])
+    assert "USA Play Points Account" in text
+    assert "Your own email is required" in text
+    assert "1" in text and "10" in text  # quantity range 1-10
+
+
+async def test_buy_accounts_total_is_qty_times_20(session, session_factory, fake_state):
+    # 3 accounts x 20 BDT = 60.00 BDT total.
+    from app.services import orders as orders_svc  # noqa: PLC0415
+    from app.services import payments as payments_svc  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    from tests.conftest import make_user  # noqa: PLC0415
+    product = await products_svc.create_product(session, "🇬🇧 UK Play Points Account", "buy")
+    await products_svc.set_price(
+        session, product.id, buy_price="20.00", min_qty="1", max_qty="10",
+    )
+    method = await payments_svc.create_payment_method(
+        session, "bKash", account_name="Nayeem Ahamed Abir",
+        account_number="01326630510",
+    )
+    user = await make_user(session, telegram_id=662, username="buyer7")
+    order = await orders_svc.create_buy_order(
+        session, user, product_id=product.id, quantity=3,
+        payment_method_id=method.id, payment_reference="TRX999",
+    )
+    from decimal import Decimal  # noqa: PLC0415
+    assert order.total_amount == Decimal("60.00")
+    assert order.unit_price == Decimal("20.00")
+
+
 async def test_buy_category_with_no_products_shows_not_configured(session, session_factory, fake_state):
     from app.models import Category  # noqa: PLC0415
     from app.services import users as users_svc  # noqa: PLC0415

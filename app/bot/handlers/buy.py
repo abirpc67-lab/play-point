@@ -25,7 +25,7 @@ from app.bot.keyboards import (
     payment_method_keyboard,
 )
 from app.i18n import t
-from app.models import PaymentMethod, Product
+from app.models import Category, PaymentMethod, Product
 from app.security import ValidationError
 from app.services import orders as orders_svc
 from app.services import payments as payments_svc
@@ -39,6 +39,12 @@ class BuyStates(StatesGroup):
     quantity = State()
     method = State()
     reference = State()
+
+
+def _is_accounts_category(category: Category | None) -> bool:
+    # Play Points Accounts (owner order 30 Nov 20:12): buyers must use
+    # their own email — shown on the country list and the package screen.
+    return category is not None and category.name == "👤 Play Points Accounts"
 
 
 @router.callback_query(F.data == "menu:buy")
@@ -58,6 +64,7 @@ async def cb_buy_menu(callback: CallbackQuery, lang: str, session_factory, state
 async def cb_buy_category(callback: CallbackQuery, lang: str, session_factory, state: FSMContext):
     category_id = int(callback.data.split(":")[2])
     async with session_factory() as session:
+        category = await session.get(Category, category_id)
         products = await products_svc.list_products(session, kind="buy")
         priced = []
         for p in products:
@@ -69,8 +76,11 @@ async def cb_buy_category(callback: CallbackQuery, lang: str, session_factory, s
     if not priced:
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
         return
+    title = t("choose_package", lang)
+    if _is_accounts_category(category):
+        title += "\n" + t("buy_accounts_email_note", lang)
     await answer_or_edit(
-        callback, t("choose_package", lang), package_keyboard(lang, priced)
+        callback, title, package_keyboard(lang, priced)
     )
 
 
@@ -82,6 +92,9 @@ async def cb_buy_package(
     async with session_factory() as session:
         product = await session.get(Product, product_id)
         price = await products_svc.get_active_price(session, product_id)
+        category = None
+        if product is not None and product.category_id is not None:
+            category = await session.get(Category, product.category_id)
     if product is None or price is None or price.buy_price is None:
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
         return
@@ -92,12 +105,11 @@ async def cb_buy_package(
         max_qty=str(price.max_qty),
     )
     await state.set_state(BuyStates.quantity)
-    await answer_or_edit(
-        callback,
-        f"📦 {product.name}\n"
-        + t("enter_quantity", lang, min_q=qty_str(price.min_qty), max_q=qty_str(price.max_qty)),
-        back_home_keyboard(lang),
-    )
+    text = f"📦 {product.name}\n"
+    if _is_accounts_category(category):
+        text += t("buy_accounts_email_note", lang) + "\n"
+    text += t("enter_quantity", lang, min_q=qty_str(price.min_qty), max_q=qty_str(price.max_qty))
+    await answer_or_edit(callback, text, back_home_keyboard(lang))
 
 
 @router.message(BuyStates.quantity)

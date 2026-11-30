@@ -88,6 +88,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "🛒 Choose what to buy:",
         "bn": "🛒 কী কিনবেন বেছে নিন:",
     },
+    "buy_accounts_email_note": {
+        "en": "⚠️ Your own email is required.",
+        "bn": "⚠️ নিজের mail লাগবে।",
+    },
     "enter_quantity": {
         "en": "🔢 Enter quantity (min {min_q} – max {max_q}):",
         "bn": "🔢 পরিমাণ লিখুন (সর্বনিম্ন {min_q} – সর্বোচ্চ {max_q}):",
