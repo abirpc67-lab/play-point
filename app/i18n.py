@@ -57,23 +57,10 @@ STRINGS: dict[str, dict[str, str]] = {
     "choose_free_item": {"en": "Choose a free item:", "bn": "ফ্রি আইটেম বেছে নিন:"},
     "free_item_avira": {"en": "✨ Avira Phantom VPN (3 Months) — Free", "bn": "✨ Avira Phantom VPN (3 Months) — Free"},
     "free_item_avira_detail": {
-        "en": "✨ Avira Phantom VPN (3 Months)\n💰 Price: Free\n📝 Details: 3 Month\n📦 Stock: {stock}",
-        "bn": "✨ Avira Phantom VPN (3 Months)\n💰 দাম: Free\n📝 বিবরণ: 3 Month\n📦 স্টক: {stock}",
+        "en": "✨ Avira Phantom VPN (3 Months)\n💰 Price: Free\n📝 Details: 3 Month — Avira Prime free trial (5 devices, unlimited VPN)\n\nHow to get it:\n1️⃣ Tap the link below and enter your email\n2️⃣ Open the mail Avira sends you and tap “Accept and install”\n3️⃣ Set a password and register\n4️⃣ Download Avira Prime and enjoy 92 days free\n\nNo card needed — the trial ends by itself.",
+        "bn": "✨ Avira Phantom VPN (3 Months)\n💰 দাম: Free\n📝 বিবরণ: 3 Month — Avira Prime ফ্রি trial (৫ device, unlimited VPN)\n\nকীভাবে নিবেন:\n1️⃣ নিচের link-এ গিয়ে তোমার email দাও\n2️⃣ Avira-র mail খুলে “Accept and install” চাপো\n3️⃣ Password বানিয়ে register করো\n4️⃣ Avira Prime download করে ৯২ দিন free ব্যবহার করো\n\nকোনো card লাগবে না — trial নিজে নিজে শেষ হয়ে যাবে।",
     },
-    "free_claim": {"en": "🛒 কিনুন", "bn": "🛒 কিনুন"},
-    "free_out_of_stock": {
-        "en": "⚠️ This product is out of stock. Please try again later.",
-        "bn": "⚠️ এই পণ্যটির স্টক শেষ। পরে আবার চেষ্টা করুন।",
-    },
-    "free_claimed": {
-        "en": "✅ You got Avira Phantom VPN (3 Months)!\n\n🔐 Your account:\n{account}\n\n📲 Download the Avira Phantom VPN app and log in with this account.",
-        "bn": "✅ Avira Phantom VPN (3 Months) পেয়ে গেছো!\n\n🔐 তোমার অ্যাকাউন্ট:\n{account}\n\n📲 Avira Phantom VPN অ্যাপ ডাউনলোড করে এই অ্যাকাউন্ট দিয়ে লগইন করো।",
-    },
-    "free_already_claimed": {
-        "en": "✅ You already claimed this free VPN.\n\n🔐 Your account:\n{account}",
-        "bn": "✅ তুমি এই ফ্রি VPN আগেই নিয়েছো।\n\n🔐 তোমার অ্যাকাউন্ট:\n{account}",
-    },
-    "admin_free_vpn_stock": {"en": "🎁 Free VPN Stock", "bn": "🎁 ফ্রি VPN স্টক"},
+    "free_trial_link": {"en": "🔗 Get Free Trial — Avira Official", "bn": "🔗 ফ্রি Trial নিন — Avira Official"},
     "not_found": {"en": "❌ Not found.", "bn": "❌ পাওয়া যায়নি।"},
     "menu_quick_sell": {"en": "⚡ Quick Sell", "bn": "⚡ Quick Sell"},
     "menu_wallet": {"en": "👛 Wallet", "bn": "👛 ওয়ালেট"},

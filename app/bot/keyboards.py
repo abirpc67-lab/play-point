@@ -66,14 +66,12 @@ def home_keyboard(lang: str) -> InlineKeyboardMarkup:
     ])
 
 
-def free_items_keyboard(lang: str, stock: int = 0) -> InlineKeyboardMarkup:
+def free_items_keyboard(lang: str) -> InlineKeyboardMarkup:
     """Free Items list — one button per free item, then Back/Home.
-    The Avira button carries a stock dot like @goriberbondhu_shop_bot's
-    free list (🟢 in stock, 🔴 out of stock)."""
-    dot = "🟢" if stock > 0 else "🔴"
+    Link flow (owner order 30 Nov 19:12): no stock concept, so no dot."""
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
-            text=f"{t('free_item_avira', lang)} {dot}",
+            text=t("free_item_avira", lang),
             callback_data="free:avira",
         )],
         [
@@ -265,9 +263,6 @@ def admin_keyboard(lang: str) -> InlineKeyboardMarkup:
         [
             InlineKeyboardButton(text=t("admin_reports", lang), callback_data="admin:reports"),
             InlineKeyboardButton(text=t("admin_system", lang), callback_data="admin:system"),
-        ],
-        [
-            InlineKeyboardButton(text=t("admin_free_vpn_stock", lang), callback_data="admin:freevpn"),
         ],
         [InlineKeyboardButton(text=t("home", lang), callback_data="nav:home")],
     ]
