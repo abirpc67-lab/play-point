@@ -14,7 +14,10 @@ async def notify_admins(bot, text: str, reply_markup: InlineKeyboardMarkup | Non
     break the order that triggered it."""
     for admin_id in get_settings().admin_ids:
         try:
-            await bot.send_message(admin_id, text, reply_markup=reply_markup)
+            if reply_markup is None:
+                await bot.send_message(admin_id, text)
+            else:
+                await bot.send_message(admin_id, text, reply_markup=reply_markup)
         except Exception:
             pass
 
