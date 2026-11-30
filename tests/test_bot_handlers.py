@@ -161,10 +161,8 @@ async def test_all_dashboard_buttons_exist():
     from app.bot.keyboards import dashboard_keyboard  # noqa: PLC0415
     kb = dashboard_keyboard("en")
     callbacks = {b.callback_data for row in kb.inline_keyboard for b in row}
-    expected = {
-        "menu:buy", "menu:sell", "menu:quick_sell", "menu:wallet",
-        "menu:paymethods", "menu:orders", "menu:activity", "menu:txhistory",
-        "menu:receipts", "menu:cancel", "menu:announcements", "menu:help",
-        "menu:language", "menu:profile",
-    }
-    assert expected.issubset(callbacks)
+    # Main menu is intentionally minimal (owner order, 30 Nov 2026):
+    # only Sell + Wallet. Buy and all extras were removed.
+    assert callbacks == {"menu:sell", "menu:wallet"}
+    assert "menu:buy" not in callbacks
+    assert "menu:quick_sell" not in callbacks
