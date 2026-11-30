@@ -31,6 +31,9 @@ PACKAGES = [
     (1000, "1100.00"),
 ]
 RATE_PER_STAR = Decimal("1.1")
+# ✏️ Custom Amount (owner order 30 Nov 19:51): any amount 1-100000,
+# no rate — the request goes to the admin like Point Sell custom.
+CUSTOM_AMOUNT = ("✏️ Custom Amount", "1", "100000")
 
 
 async def main() -> None:
@@ -68,6 +71,26 @@ async def main() -> None:
                 min_qty=str(size), max_qty=str(size),
             )
             print(f"  created: {size} Stars (id={product.id}) = {total} BDT")
+        name, min_q, max_q = CUSTOM_AMOUNT
+        existing = await session.execute(
+            select(products_svc.Product).where(
+                products_svc.Product.name == name,
+                products_svc.Product.kind == "star",
+            )
+        )
+        if existing.scalar_one_or_none() is not None:
+            print(f"  exists: {name}")
+        else:
+            product = await products_svc.create_product(
+                session, name, "star",
+                category_id=category.id,
+                description="Sell any custom amount of Telegram Stars.",
+            )
+            await products_svc.set_price(
+                session, product.id, sell_rate=None,
+                min_qty=min_q, max_qty=max_q,
+            )
+            print(f"  created: {name} (id={product.id}) = {min_q}-{max_q}, no rate")
 
 
 if __name__ == "__main__":

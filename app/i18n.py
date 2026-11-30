@@ -160,9 +160,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "✏️ Enter the amount of points you want to sell:",
         "bn": "✏️ কত পয়েন্ট বিক্রি করবেন লিখুন:",
     },
+    "enter_custom_amount_star": {
+        "en": "✏️ Enter the amount of stars you want to sell:",
+        "bn": "✏️ কত স্টার বিক্রি করবেন লিখুন:",
+    },
     "custom_request_sent": {
         "en": "✅ Request sent!\n🔢 Amount: {amount} points\n\nThe admin will contact you soon — or tap below to message him directly.",
         "bn": "✅ আবেদন পাঠানো হয়েছে!\n🔢 পরিমাণ: {amount} পয়েন্ট\n\nঅ্যাডমিন শীঘ্রই যোগাযোগ করবেন — অথবা নিচে tap করে সরাসরি মেসেজ করুন।",
+    },
+    "custom_request_sent_star": {
+        "en": "✅ Request sent!\n🔢 Amount: {amount} stars\n\nThe admin will contact you soon — or tap below to message him directly.",
+        "bn": "✅ আবেদন পাঠানো হয়েছে!\n🔢 পরিমাণ: {amount} স্টার\n\nঅ্যাডমিন শীঘ্রই যোগাযোগ করবেন — অথবা নিচে tap করে সরাসরি মেসেজ করুন।",
     },
     "contact_admin": {"en": "💬 Contact Admin", "bn": "💬 অ্যাডমিনের সাথে যোগাযোগ"},
     "wallet_deposit": {"en": "⬆️ Deposit", "bn": "⬆️ ডিপোজিট"},

@@ -178,18 +178,24 @@ async def cb_sell_product(
         if product is not None:
             price = await products_svc.get_active_price(session, product.id)
     if (
-        product is not None and product.kind == "point_sell"
+        product is not None and product.kind in ("point_sell", "star")
         and price is not None and price.min_qty < price.max_qty
     ):
         # ✏️ Custom Amount — no rate needed: ask for the amount, then
-        # connect the user to the admin (owner order 30 Nov 15:55).
+        # connect the user to the admin (owner order 30 Nov 15:55 points,
+        # 30 Nov 19:51 stars).
         await state.update_data(
             product_id=str(product.id),
+            product_kind=product.kind,
             min_qty=str(price.min_qty),
             max_qty=str(price.max_qty),
         )
         await state.set_state(SellStates.custom_amount)
-        await answer_or_edit(callback, t("enter_custom_amount", lang), back_home_keyboard(lang))
+        prompt_key = (
+            "enter_custom_amount_star" if product.kind == "star"
+            else "enter_custom_amount"
+        )
+        await answer_or_edit(callback, t(prompt_key, lang), back_home_keyboard(lang))
         return
     if product is None or price is None or price.sell_rate is None:
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
@@ -268,22 +274,25 @@ async def sell_custom_amount(
     ):
         await message.answer(t("enter_custom_amount", lang))
         return
+    is_star = data.get("product_kind", "point_sell") == "star"
+    unit = "stars" if is_star else "points"
+    item_name = "Telegram Stars" if is_star else "Play Points"
     async with session_factory() as session:
         session.add(SupportTicket(
             user_id=db_user.id,
-            subject=f"Custom sell request: {quantity} points",
+            subject=f"Custom sell request: {quantity} {unit}",
             message=(
                 f"User @{db_user.username or db_user.telegram_id} "
-                f"wants to sell {quantity} Play Points (custom amount)."
+                f"wants to sell {quantity} {item_name} (custom amount)."
             ),
         ))
         await session.commit()
     name = db_user.first_name or db_user.username or "-"
     admin_text = (
-        "🪙 New custom sell request\n"
+        ("⭐" if is_star else "🪙") + " New custom sell request\n"
         f"👤 {name} (@{db_user.username or '-'})\n"
         f"🆔 {db_user.telegram_id}\n"
-        f"🔢 Amount: {quantity} points"
+        f"🔢 Amount: {quantity} {unit}"
     )
     await notify_admins(message.bot, admin_text)
     await state.clear()
@@ -294,7 +303,11 @@ async def sell_custom_amount(
         [InlineKeyboardButton(text=t("home", lang), callback_data="nav:home")],
     ])
     await message.answer(
-        t("custom_request_sent", lang, amount=quantity), reply_markup=keyboard,
+        t(
+            "custom_request_sent_star" if is_star else "custom_request_sent",
+            lang, amount=quantity,
+        ),
+        reply_markup=keyboard,
     )
 
 

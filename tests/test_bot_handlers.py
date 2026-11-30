@@ -673,6 +673,17 @@ async def test_star_sell_menu_lists_six_packages(session, session_factory, fake_
     for size in (150, 250, 350, 500, 750, 1000):
         assert f"{size} Stars" in labels
     assert len([label for label in labels if label.endswith("Stars")]) == 6
+    # Custom Amount sits in the same menu (owner order 30 Nov 19:51).
+    custom = await products_svc.create_product(session, "✏️ Custom Amount", "star")
+    await products_svc.set_price(
+        session, custom.id, sell_rate=None, min_qty="1", max_qty="100000",
+    )
+    cb2 = FakeCallback("menu:star_sell", user_id=655)
+    await sell_h.cb_star_sell_menu(
+        cb2, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    labels2 = [b.text for row in cb2.message.edited[0][1].inline_keyboard for b in row]
+    assert "✏️ Custom Amount" in labels2
 
 
 async def test_star_tap_goes_straight_to_confirm(session, session_factory, fake_state):
@@ -791,6 +802,56 @@ async def test_point_sell_custom_amount_connects_to_admin(session, session_facto
     assert msg.bot.sent, "admin was not notified"
     assert "985 points" in msg.bot.sent[0][1]
     assert "653" in msg.bot.sent[0][1]
+
+
+async def test_star_custom_amount_connects_to_admin(session, session_factory, fake_state):
+    # Star Custom Amount (owner order 30 Nov 19:51): tap -> type any amount
+    # (e.g. 200) -> the request goes to the admin (ticket + admin DM) and
+    # the user gets a Contact button. No rate is needed for this flow.
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    from tests.conftest import make_user  # noqa: PLC0415
+    product = await products_svc.create_product(session, "✏️ Custom Amount", "star")
+    await products_svc.set_price(
+        session, product.id, sell_rate=None, min_qty="1", max_qty="100000",
+    )
+    cb = FakeCallback(f"sell:prod:{product.id}", user_id=658)
+    await sell_h.cb_sell_product(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    prompt = cb.message.edited[0][0]
+    assert "Enter the amount of stars" in prompt
+    assert "Not configured" not in prompt
+    assert fake_state.state is sell_h.SellStates.custom_amount
+
+    class FakeBotSend:
+        def __init__(self):
+            self.sent: list = []
+
+        async def send_message(self, chat_id, text):
+            self.sent.append((chat_id, text))
+
+    user = await make_user(session, telegram_id=658, username="starseller")
+    msg = FakeMessage(text="200", user_id=658)
+    msg.bot = FakeBotSend()
+    await sell_h.sell_custom_amount(
+        msg, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    reply, markup = msg.sent[0]
+    assert "Request sent!" in reply
+    assert "200 stars" in reply
+    contact = [b for row in markup.inline_keyboard for b in row if b.url]
+    assert contact and contact[0].url == "https://t.me/abirhasan6738"
+    # Ticket saved + admin notified — wording says stars, not points.
+    from sqlalchemy import select  # noqa: PLC0415
+    from app.models import SupportTicket  # noqa: PLC0415
+    tickets = list((await session.execute(select(SupportTicket))).scalars().all())
+    assert len(tickets) == 1
+    assert "200 stars" in tickets[0].subject
+    assert tickets[0].user_id == user.id
+    assert msg.bot.sent, "admin was not notified"
+    assert "200 stars" in msg.bot.sent[0][1]
+    assert "658" in msg.bot.sent[0][1]
 
 
 async def test_qty_str_never_shows_trailing_zeros():
