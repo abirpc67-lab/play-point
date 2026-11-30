@@ -52,6 +52,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "📦 Choose a package:",
         "bn": "📦 প্যাকেজ বেছে নিন:",
     },
+    "choose_buy_category": {
+        "en": "🛒 Choose what to buy:",
+        "bn": "🛒 কী কিনবেন বেছে নিন:",
+    },
     "enter_quantity": {
         "en": "🔢 Enter quantity (min {min_q} – max {max_q}):",
         "bn": "🔢 পরিমাণ লিখুন (সর্বনিম্ন {min_q} – সর্বোচ্চ {max_q}):",

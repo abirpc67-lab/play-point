@@ -86,6 +86,22 @@ def package_keyboard(lang: str, products: list) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+def buy_category_keyboard(lang: str, categories: list) -> InlineKeyboardMarkup:
+    """Buy submenu — owner order (30 Nov): Play Points Accounts + Card Buy."""
+    rows = [
+        [InlineKeyboardButton(
+            text=c.name,
+            callback_data=f"buy:cat:{c.id}",
+        )]
+        for c in categories
+    ]
+    rows.append([
+        InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),
+        InlineKeyboardButton(text=t("home", lang), callback_data="nav:home"),
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def sell_category_keyboard(lang: str) -> InlineKeyboardMarkup:
     # Only Play Credit — GPC is the same thing, removed by owner order.
     return InlineKeyboardMarkup(inline_keyboard=[

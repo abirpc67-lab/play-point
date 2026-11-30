@@ -132,19 +132,60 @@ async def test_buy_menu_with_no_products_shows_not_configured(session, session_f
 
 
 async def test_buy_menu_lists_configured_products(session, session_factory, fake_state):
+    from app.models import Category  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
     from app.services import users as users_svc  # noqa: PLC0415
-    from tests.conftest import make_buy_product  # noqa: PLC0415
     user, _ = await users_svc.get_or_create_user(session, 605, "buyer2", "Buyer2")
-    await make_buy_product(session, "100 Points", "10.00")
+    cat = Category(name="👤 Play Points Accounts", kind="buy", sort_order=1)
+    session.add(cat)
+    await session.commit()
+    product = await products_svc.create_product(session, "100 Points", "buy", category_id=cat.id)
+    await products_svc.set_price(session, product.id, buy_price="10.00")
     cb = FakeCallback("menu:buy", user_id=605)
     await buy_h.cb_buy_menu(
+        cb, lang="en", session_factory=session_factory, state=fake_state
+    )
+    text = (cb.message.edited[0][0] if cb.message.edited else cb.message.sent[0][0])
+    assert "Choose what to buy" in text
+    keyboard = cb.message.edited[0][1] if cb.message.edited else cb.message.sent[0][1]
+    labels = [b.text for row in keyboard.inline_keyboard for b in row]
+    assert any("Play Points Accounts" in label for label in labels)
+
+
+async def test_buy_category_lists_packages(session, session_factory, fake_state):
+    from app.models import Category  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 607, "buyer3", "Buyer3")
+    cat = Category(name="💳 Card Buy", kind="buy", sort_order=2)
+    session.add(cat)
+    await session.commit()
+    product = await products_svc.create_product(session, "USA $10 Card", "buy", category_id=cat.id)
+    await products_svc.set_price(session, product.id, buy_price="1200.00")
+    cb = FakeCallback(f"buy:cat:{cat.id}", user_id=607)
+    await buy_h.cb_buy_category(
         cb, lang="en", session_factory=session_factory, state=fake_state
     )
     text = (cb.message.edited[0][0] if cb.message.edited else cb.message.sent[0][0])
     assert "Choose a package" in text
     keyboard = cb.message.edited[0][1] if cb.message.edited else cb.message.sent[0][1]
     labels = [b.text for row in keyboard.inline_keyboard for b in row]
-    assert any("100 Points" in label for label in labels)
+    assert any("USA $10 Card" in label for label in labels)
+
+
+async def test_buy_category_with_no_products_shows_not_configured(session, session_factory, fake_state):
+    from app.models import Category  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 608, "buyer4", "Buyer4")
+    cat = Category(name="👤 Play Points Accounts", kind="buy", sort_order=1)
+    session.add(cat)
+    await session.commit()
+    cb = FakeCallback(f"buy:cat:{cat.id}", user_id=608)
+    await buy_h.cb_buy_category(
+        cb, lang="en", session_factory=session_factory, state=fake_state
+    )
+    text = (cb.message.edited[0][0] if cb.message.edited else cb.message.sent[0][0])
+    assert "Not configured" in text
 
 
 async def test_dashboard_profile_renders(session, session_factory):

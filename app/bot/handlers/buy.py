@@ -16,6 +16,7 @@ from aiogram.types import CallbackQuery, Message
 from app.bot.handlers.common import answer_or_edit
 from app.bot.keyboards import (
     back_home_keyboard,
+    buy_category_keyboard,
     confirm_cancel_keyboard,
     home_keyboard,
     package_keyboard,
@@ -42,9 +43,24 @@ class BuyStates(StatesGroup):
 async def cb_buy_menu(callback: CallbackQuery, lang: str, session_factory, state: FSMContext):
     await state.clear()
     async with session_factory() as session:
+        categories = await products_svc.list_categories(session, kind="buy")
+    if not categories:
+        await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
+        return
+    await answer_or_edit(
+        callback, t("choose_buy_category", lang), buy_category_keyboard(lang, categories)
+    )
+
+
+@router.callback_query(F.data.startswith("buy:cat:"))
+async def cb_buy_category(callback: CallbackQuery, lang: str, session_factory, state: FSMContext):
+    category_id = int(callback.data.split(":")[2])
+    async with session_factory() as session:
         products = await products_svc.list_products(session, kind="buy")
         priced = []
         for p in products:
+            if p.category_id != category_id:
+                continue
             price = await products_svc.get_active_price(session, p.id)
             if price is not None and price.buy_price is not None:
                 priced.append(p)
