@@ -53,6 +53,8 @@ STRINGS: dict[str, dict[str, str]] = {
     "choose_coupon": {"en": "Choose the coupon:", "bn": "কুপন বেছে নিন:"},
     "menu_playpass_sell": {"en": "🎮 PlayPass Offer Sell", "bn": "🎮 PlayPass Offer Sell"},
     "choose_playpass": {"en": "Choose the offer:", "bn": "অফার বেছে নিন:"},
+    "menu_star_sell": {"en": "⭐ Star Sell", "bn": "⭐ স্টার সেল"},
+    "choose_star": {"en": "Choose stars:", "bn": "স্টার বেছে নিন:"},
     "menu_free_items": {"en": "🎁 Free Items", "bn": "🎁 ফ্রি আইটেমস"},
     "choose_free_item": {"en": "Choose a free item:", "bn": "ফ্রি আইটেম বেছে নিন:"},
     "free_item_avira": {"en": "✨ Avira Phantom VPN (3 Months) — Free", "bn": "✨ Avira Phantom VPN (3 Months) — Free"},

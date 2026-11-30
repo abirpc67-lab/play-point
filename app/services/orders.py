@@ -26,7 +26,7 @@ from app.services import wallet as wallet_svc
 from app.services.users import InsufficientFundsError, require_active
 from app.utils import generate_order_number, generate_transaction_id, to_decimal
 
-SELL_CATEGORIES = ("play_credit", "gpc", "coupon", "playpass_offer", "point_sell")
+SELL_CATEGORIES = ("play_credit", "gpc", "coupon", "playpass_offer", "point_sell", "star")
 
 
 class DuplicateOrderError(AlreadyProcessedError):
@@ -147,9 +147,10 @@ async def _create_sell(
     if await _duplicate_pending(session, user.id, kind, category, quantity):
         raise DuplicateOrderError("you already have a pending sell order like this")
 
-    # Point Sell packages: sell_rate is the TOTAL package price (e.g. 600
-    # Points = 850 BDT), not a per-point rate.
-    if product.kind == "point_sell":
+    # Point Sell packages and Star packages: sell_rate is the TOTAL
+    # package price (e.g. 600 Points = 850 BDT; 150 Stars = 165 BDT),
+    # not a per-unit rate.
+    if product.kind in ("point_sell", "star"):
         payout = price.sell_rate.quantize(Decimal("0.0001"))
     else:
         payout = (quantity * price.sell_rate).quantize(Decimal("0.0001"))

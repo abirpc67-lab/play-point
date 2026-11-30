@@ -29,6 +29,7 @@ def dashboard_keyboard(lang: str) -> InlineKeyboardMarkup:
         ("menu_sell", "menu:sell"),
         ("menu_playpass_sell", "menu:playpass_sell"),
         ("menu_coupon_sell", "menu:coupon_sell"),
+        ("menu_star_sell", "menu:star_sell"),
         ("menu_free_items", "menu:free_items"),
         ("menu_wallet", "menu:wallet"),
         ("menu_my_orders", "menu:orders"),
@@ -157,7 +158,8 @@ def buy_category_keyboard(lang: str, categories: list) -> InlineKeyboardMarkup:
 
 
 def sell_category_keyboard(lang: str) -> InlineKeyboardMarkup:
-    # Play Credit + Point Sell — owner order 30 Nov 15:46.
+    # Play Credit + Point Sell + Star Sell — owner order 30 Nov 15:46
+    # (Star Sell added 30 Nov 19:46, per-star rate 1.1 BDT).
     # GPC is the same thing as Play Credit, removed by owner order.
     return InlineKeyboardMarkup(inline_keyboard=[
         [
@@ -165,6 +167,9 @@ def sell_category_keyboard(lang: str) -> InlineKeyboardMarkup:
         ],
         [
             InlineKeyboardButton(text="🪙 Point Sell", callback_data="sell:cat:point_sell"),
+        ],
+        [
+            InlineKeyboardButton(text="⭐ Star Sell", callback_data="sell:cat:star"),
         ],
         [
             InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),

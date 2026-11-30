@@ -48,8 +48,8 @@ async def create_product(
     name = (name or "").strip()
     if not name:
         raise ValidationError("product name is required")
-    if kind not in ("buy", "play_credit", "gpc", "coupon", "playpass_offer", "point_sell"):
-        raise ValidationError("kind must be buy, play_credit, gpc, coupon, playpass_offer or point_sell")
+    if kind not in ("buy", "play_credit", "gpc", "coupon", "playpass_offer", "point_sell", "star"):
+        raise ValidationError("kind must be buy, play_credit, gpc, coupon, playpass_offer, point_sell or star")
     product = Product(name=name, kind=kind, category_id=category_id, description=description)
     session.add(product)
     await session.commit()

@@ -654,6 +654,81 @@ async def test_point_sell_package_payout_is_exact(session, session_factory, fake
     assert "850.02" not in text
 
 
+async def test_star_sell_menu_lists_six_packages(session, session_factory, fake_state):
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    for size, total in ((150, "165.00"), (250, "275.00"), (350, "385.00"),
+                        (500, "550.00"), (750, "825.00"), (1000, "1100.00")):
+        product = await products_svc.create_product(session, f"{size} Stars", "star")
+        await products_svc.set_price(
+            session, product.id, sell_rate=total, min_qty=str(size), max_qty=str(size),
+        )
+    cb = FakeCallback("menu:star_sell", user_id=655)
+    await sell_h.cb_star_sell_menu(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text, markup = cb.message.edited[0]
+    assert "Choose stars:" in text
+    labels = [b.text for row in markup.inline_keyboard for b in row]
+    for size in (150, 250, 350, 500, 750, 1000):
+        assert f"{size} Stars" in labels
+    assert len([label for label in labels if label.endswith("Stars")]) == 6
+
+
+async def test_star_tap_goes_straight_to_confirm(session, session_factory, fake_state):
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    from tests.conftest import make_user  # noqa: PLC0415
+    product = await products_svc.create_product(session, "150 Stars", "star")
+    await products_svc.set_price(
+        session, product.id, sell_rate="165.00", min_qty="150", max_qty="150",
+    )
+    cb = FakeCallback(f"sell:prod:{product.id}", user_id=656)
+    await sell_h.cb_sell_product(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text, markup = cb.message.edited[0]
+    # No quantity prompt — the package size IS the quantity; 150 x 1.1 = 165.
+    assert "150 Stars" in text
+    assert "Estimated payout: 165.00 BDT" in text
+    assert "quantity" not in text.lower()
+    assert "per unit" not in text.lower()
+    from decimal import Decimal  # noqa: PLC0415
+    assert Decimal(fake_state.data["quantity"]) == Decimal("150")
+    assert fake_state.state is None  # never entered the quantity state
+    user = await make_user(session, telegram_id=656)
+    cb2 = FakeCallback("sell:confirm", user_id=656)
+    await sell_h.cb_sell_confirm(
+        cb2, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    confirm_text = cb2.message.edited[0][0]
+    assert "Sell order created" in confirm_text
+    assert "Payout: 165.00 BDT" in confirm_text
+
+
+async def test_star_category_title_is_not_country(session, session_factory, fake_state):
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    product = await products_svc.create_product(session, "500 Stars", "star")
+    await products_svc.set_price(
+        session, product.id, sell_rate="550.00", min_qty="500", max_qty="500",
+    )
+    cb = FakeCallback("sell:cat:star", user_id=657)
+    await sell_h.cb_sell_category(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text = cb.message.edited[0][0]
+    assert "Choose stars:" in text
+    assert "country" not in text.lower()
+
+
+async def test_dashboard_has_star_sell_button():
+    from app.bot.keyboards import dashboard_keyboard  # noqa: PLC0415
+    kb = dashboard_keyboard("en")
+    buttons = [(b.text, b.callback_data) for row in kb.inline_keyboard for b in row]
+    assert ("⭐ Star Sell", "menu:star_sell") in buttons
+
+
 async def test_point_sell_tap_without_rate_shows_not_configured(session, session_factory, fake_state):
     from app.bot.handlers import sell as sell_h  # noqa: PLC0415
     from app.services import products as products_svc  # noqa: PLC0415
@@ -921,10 +996,10 @@ async def test_all_dashboard_buttons_exist():
     from app.bot.keyboards import dashboard_keyboard  # noqa: PLC0415
     kb = dashboard_keyboard("en")
     callbacks = {b.callback_data for row in kb.inline_keyboard for b in row}
-    # 15-item menu, owner order 30 Nov 18:35: Free Items button added
-    # (Proton VPN — Free 1 Month is the first free item).
+    # 16-item menu, owner order 30 Nov 19:46: ⭐ Star Sell button added.
     expected = {
         "menu:buy", "menu:sell", "menu:playpass_sell", "menu:coupon_sell",
+        "menu:star_sell",
         "menu:free_items",
         "menu:wallet", "menu:orders", "menu:activity", "menu:txhistory",
         "menu:receipts", "menu:cancel", "menu:announcements", "menu:help",
@@ -937,3 +1012,4 @@ async def test_all_dashboard_buttons_exist():
     assert not any("Quick Sell" in label for label in labels)
     assert any("PlayPass Offer Sell" in label for label in labels)
     assert any("🏷️ Discount Coupon Sell" in label for label in labels)
+    assert any("⭐ Star Sell" in label for label in labels)

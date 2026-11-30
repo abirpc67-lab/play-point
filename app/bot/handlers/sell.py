@@ -100,6 +100,31 @@ async def cb_playpass_sell_menu(
     )
 
 
+@router.callback_query(F.data == "menu:star_sell")
+async def cb_star_sell_menu(
+    callback: CallbackQuery, lang: str, session_factory, state: FSMContext,
+):
+    # Star Sell — owner order 30 Nov 19:46: 150/250/350/500/750/1000
+    # stars at 1.1 BDT per star (totals 165/275/385/550/825/1100 BDT).
+    await state.clear()
+    await state.update_data(kind="sell")
+    async with session_factory() as session:
+        result = await session.execute(
+            select(Product)
+            .where(Product.kind == "star", Product.is_active.is_(True))
+            .order_by(Product.id)
+        )
+        products = list(result.scalars().all())
+    if not products:
+        await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
+        return
+    await answer_or_edit(
+        callback,
+        "⭐ " + t("choose_star", lang),
+        sell_country_keyboard(lang, products, "sell"),
+    )
+
+
 @router.callback_query(F.data == "menu:quick_sell")
 async def cb_quick_sell_menu(
     callback: CallbackQuery, lang: str, session_factory, state: FSMContext,
@@ -129,6 +154,8 @@ async def cb_sell_category(
         return
     if category == "point_sell":
         title = t("choose_package", lang)
+    elif category == "star":
+        title = "⭐ " + t("choose_star", lang)
     else:
         title = "🎮 " + ("Choose the country:" if lang == "en" else "দেশ বেছে নিন:")
     await answer_or_edit(
@@ -176,20 +203,22 @@ async def cb_sell_product(
         min_qty=str(price.min_qty),
         max_qty=str(price.max_qty),
     )
-    if product.kind == "point_sell" and price.min_qty == price.max_qty:
-        # Fixed packages (200/400/... Points) — the package size IS the
-        # quantity, so skip the quantity prompt and go to confirm directly.
-        # The Custom Amount product has min < max, so it falls through to
-        # the quantity prompt below.
-        # NOTE: for point_sell, sell_rate is the TOTAL package price
-        # (owner's price list, e.g. 600 Points = 850 BDT), NOT a per-point
-        # rate — per-point rates would round wrong (850/600 = 1.4166...).
+    if product.kind in ("point_sell", "star") and price.min_qty == price.max_qty:
+        # Fixed packages (200/400/... Points; 150/250/... Stars) — the
+        # package size IS the quantity, so skip the quantity prompt and go
+        # to confirm directly. The Custom Amount product has min < max, so
+        # it falls through to the quantity prompt below.
+        # NOTE: for point_sell and star, sell_rate is the TOTAL package
+        # price (owner's price list, e.g. 600 Points = 850 BDT, 150 Stars
+        # = 165 BDT), NOT a per-unit rate — per-unit rates would round
+        # wrong (850/600 = 1.4166...).
         quantity = price.min_qty
         payout = price.sell_rate
         await state.update_data(quantity=str(quantity), payout=str(payout))
+        emoji = "⭐" if product.kind == "star" else "🪙"
         await answer_or_edit(
             callback,
-            f"🪙 {product.name}\n"
+            f"{emoji} {product.name}\n"
             + t("sell_estimated_package", lang, payout=money_str(payout)),
             confirm_cancel_keyboard(lang, "sell:confirm"),
         )
