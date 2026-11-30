@@ -129,8 +129,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bn": "⚠️ আপনার এরকম একটি pending অর্ডার ইতিমধ্যে আছে। অ্যাডমিনের অপেক্ষা করুন বা আগেরটি বাতিল করুন।",
     },
     "wallet_title": {
-        "en": "👛 Wallet\n\n💰 Available: {balance} BDT\n⏳ Pending: {pending} BDT\n⬆️ Total Credits: {credits} BDT\n⬇️ Total Debits: {debits} BDT",
-        "bn": "👛 ওয়ালেট\n\n💰 ব্যালেন্স: {balance} BDT\n⏳ Pending: {pending} BDT\n⬆️ মোট ক্রেডিট: {credits} BDT\n⬇️ মোট ডেবিট: {debits} BDT",
+        "en": "👛 Wallet\n\n💰 Available: {balance} BDT\n⏳ Pending: {pending} BDT\n⬇️ Total Credits: {credits} BDT\n⬆️ Total Debits: {debits} BDT",
+        "bn": "👛 ওয়ালেট\n\n💰 ব্যালেন্স: {balance} BDT\n⏳ Pending: {pending} BDT\n⬇️ মোট ক্রেডিট: {credits} BDT\n⬆️ মোট ডেবিট: {debits} BDT",
     },
     "enter_deposit_amount": {
         "en": "💵 Enter deposit amount (BDT):",
@@ -177,12 +177,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "bn": "✅ আবেদন পাঠানো হয়েছে!\n🔢 পরিমাণ: {amount} স্টার\n\nঅ্যাডমিন শীঘ্রই যোগাযোগ করবেন — অথবা নিচে tap করে সরাসরি মেসেজ করুন।",
     },
     "contact_admin": {"en": "💬 Contact Admin", "bn": "💬 অ্যাডমিনের সাথে যোগাযোগ"},
-    "wallet_deposit": {"en": "⬆️ Deposit", "bn": "⬆️ ডিপোজিট"},
-    "wallet_withdraw": {"en": "⬇️ Withdraw", "bn": "⬇️ উত্তোলন"},
+    "wallet_deposit": {"en": "⬇️ Deposit", "bn": "⬇️ ডিপোজিট"},
+    "wallet_withdraw": {"en": "⬆️ Withdraw", "bn": "⬆️ উত্তোলন"},
     "admin_users": {"en": "👥 Users", "bn": "👥 ব্যবহারকারী"},
     "admin_orders": {"en": "📋 Orders", "bn": "📋 অর্ডার"},
-    "admin_deposits": {"en": "⬆️ Deposits", "bn": "⬆️ ডিপোজিট"},
-    "admin_withdrawals": {"en": "⬇️ Withdrawals", "bn": "⬇️ উত্তোলন"},
+    "admin_deposits": {"en": "⬇️ Deposits", "bn": "⬇️ ডিপোজিট"},
+    "admin_withdrawals": {"en": "⬆️ Withdrawals", "bn": "⬆️ উত্তোলন"},
     "admin_products": {"en": "📦 Products", "bn": "📦 পণ্য"},
     "admin_payments": {"en": "💳 Payments", "bn": "💳 পেমেন্ট"},
     "admin_reports": {"en": "📊 Reports", "bn": "📊 রিপোর্ট"},
@@ -240,8 +240,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bn": "⛔ এটি শুধু অ্যাডমিনদের জন্য।",
     },
     "admin_dashboard": {
-        "en": "🛠️ Admin Dashboard\n\n👥 Users: {users} (Active: {active})\n📋 Orders: {orders} | Pending: {pending} | Completed: {completed} | Cancelled: {cancelled}\n⬆️ Deposit requests: {deposits} | ⬇️ Withdrawal requests: {withdrawals}\n⬆️ Total Credit: {credits} ({credits_bdt} BDT)\n⬇️ Total Debit: {debits} ({debits_bdt} BDT)\n📅 Daily report: {daily} | 🗓️ Monthly report: {monthly}",
-        "bn": "🛠️ অ্যাডমিন ড্যাশবোর্ড\n\n👥 ব্যবহারকারী: {users} (সক্রিয়: {active})\n📋 অর্ডার: {orders} | Pending: {pending} | Completed: {completed} | Cancelled: {cancelled}\n⬆️ ডিপোজিট অনুরোধ: {deposits} | ⬇️ উত্তোলন অনুরোধ: {withdrawals}\n⬆️ মোট ক্রেডিট: {credits} ({credits_bdt} BDT)\n⬇️ মোট ডেবিট: {debits} ({debits_bdt} BDT)\n📅 দৈনিক রিপোর্ট: {daily} | 🗓️ মাসিক রিপোর্ট: {monthly}",
+        "en": "🛠️ Admin Dashboard\n\n👥 Users: {users} (Active: {active})\n📋 Orders: {orders} | Pending: {pending} | Completed: {completed} | Cancelled: {cancelled}\n⬇️ Deposit requests: {deposits} | ⬆️ Withdrawal requests: {withdrawals}\n⬇️ Total Credit: {credits} ({credits_bdt} BDT)\n⬆️ Total Debit: {debits} ({debits_bdt} BDT)\n📅 Daily report: {daily} | 🗓️ Monthly report: {monthly}",
+        "bn": "🛠️ অ্যাডমিন ড্যাশবোর্ড\n\n👥 ব্যবহারকারী: {users} (সক্রিয়: {active})\n📋 অর্ডার: {orders} | Pending: {pending} | Completed: {completed} | Cancelled: {cancelled}\n⬇️ ডিপোজিট অনুরোধ: {deposits} | ⬆️ উত্তোলন অনুরোধ: {withdrawals}\n⬇️ মোট ক্রেডিট: {credits} ({credits_bdt} BDT)\n⬆️ মোট ডেবিট: {debits} ({debits_bdt} BDT)\n📅 দৈনিক রিপোর্ট: {daily} | 🗓️ মাসিক রিপোর্ট: {monthly}",
     },
     "unknown": {"en": "❓ I did not understand that. Use /start to open the menu.", "bn": "❓ বুঝতে পারিনি। মেনু খুলতে /start দিন।"},
     "rate_limited": {

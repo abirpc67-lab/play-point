@@ -674,10 +674,12 @@ async def test_wallet_keyboard_is_bilingual():
     from app.bot.keyboards import wallet_keyboard  # noqa: PLC0415
     labels_en = [b.text for row in wallet_keyboard("en").inline_keyboard for b in row]
     labels_bn = [b.text for row in wallet_keyboard("bn").inline_keyboard for b in row]
-    assert "⬆️ Deposit" in labels_en
-    assert "⬆️ ডিপোজিট" in labels_bn
-    assert "⬇️ Withdraw" in labels_en
-    assert "⬇️ উত্তোলন" in labels_bn
+    # Money IN = ⬇️ (into the wallet), money OUT = ⬆️ (out of it)
+    # — arrows swapped by owner order 30 Nov 20:49.
+    assert "⬇️ Deposit" in labels_en
+    assert "⬇️ ডিপোজিট" in labels_bn
+    assert "⬆️ Withdraw" in labels_en
+    assert "⬆️ উত্তোলন" in labels_bn
 
 
 async def test_stale_quick_sell_button_opens_playpass(session_factory, fake_state):

@@ -58,7 +58,7 @@ async def cb_deposit_start(callback: CallbackQuery, lang: str, session_factory, 
         return
     await answer_or_edit(
         callback,
-        "⬆️ " + ("Choose a payment method:" if lang == "en" else "পেমেন্ট মাধ্যম বেছে নিন:"),
+        "⬇️ " + ("Choose a payment method:" if lang == "en" else "পেমেন্ট মাধ্যম বেছে নিন:"),
         payment_method_keyboard(lang, methods, "dep"),
     )
 
@@ -132,7 +132,7 @@ async def cb_withdraw_start(callback: CallbackQuery, lang: str, session_factory,
         return
     await answer_or_edit(
         callback,
-        "⬇️ " + ("Choose a payment method:" if lang == "en" else "পেমেন্ট মাধ্যম বেছে নিন:"),
+        "⬆️ " + ("Choose a payment method:" if lang == "en" else "পেমেন্ট মাধ্যম বেছে নিন:"),
         payment_method_keyboard(lang, methods, "wd"),
     )
 

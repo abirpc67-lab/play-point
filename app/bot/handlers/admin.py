@@ -268,7 +268,7 @@ async def cb_admin_deposits(callback: CallbackQuery, lang: str, session_factory)
     if not kb_rows:
         kb_rows = [[InlineKeyboardButton(text="— No pending deposits —", callback_data="admin:home")]]
     kb_rows.append([InlineKeyboardButton(text="⬅️ Admin", callback_data="admin:home")])
-    await answer_or_edit(callback, "⬆️ Pending deposits", InlineKeyboardMarkup(inline_keyboard=kb_rows))
+    await answer_or_edit(callback, "⬇️ Pending deposits", InlineKeyboardMarkup(inline_keyboard=kb_rows))
 
 
 @router.callback_query(F.data.startswith("admin:dep:view:"))
@@ -279,7 +279,7 @@ async def cb_admin_deposit_view(callback: CallbackQuery, lang: str, session_fact
     if dep is None:
         await callback.answer(t("not_found", lang), show_alert=True)
         return
-    text = (f"⬆️ Deposit #{dep.id}\n💰 {money_str(dep.amount)} BDT\n"
+    text = (f"⬇️ Deposit #{dep.id}\n💰 {money_str(dep.amount)} BDT\n"
             f"🔢 Reference: {dep.payment_reference or '-'}\n📌 {status_label(dep.status, lang)}")
     await answer_or_edit(callback, text, admin_request_keyboard("dep", dep.id))
 
@@ -339,7 +339,7 @@ async def cb_admin_withdrawals(callback: CallbackQuery, lang: str, session_facto
     if not kb_rows:
         kb_rows = [[InlineKeyboardButton(text="— No pending withdrawals —", callback_data="admin:home")]]
     kb_rows.append([InlineKeyboardButton(text="⬅️ Admin", callback_data="admin:home")])
-    await answer_or_edit(callback, "⬇️ Pending withdrawals", InlineKeyboardMarkup(inline_keyboard=kb_rows))
+    await answer_or_edit(callback, "⬆️ Pending withdrawals", InlineKeyboardMarkup(inline_keyboard=kb_rows))
 
 
 @router.callback_query(F.data.startswith("admin:wd:view:"))
@@ -350,7 +350,7 @@ async def cb_admin_withdrawal_view(callback: CallbackQuery, lang: str, session_f
     if wd is None:
         await callback.answer(t("not_found", lang), show_alert=True)
         return
-    text = (f"⬇️ Withdrawal #{wd.id}\n💰 {money_str(wd.amount)} BDT\n"
+    text = (f"⬆️ Withdrawal #{wd.id}\n💰 {money_str(wd.amount)} BDT\n"
             f"🔢 Account: {wd.account_number or '-'}\n📌 {status_label(wd.status, lang)}")
     await answer_or_edit(callback, text, admin_request_keyboard("wd", wd.id))
 
