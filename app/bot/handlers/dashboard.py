@@ -8,6 +8,11 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, FSInputFile, Message
 from sqlalchemy import select
 
+from app.bot.display import (
+    activity_label,
+    status_label,
+    txn_kind_label,
+)
 from app.bot.handlers.common import answer_or_edit
 from app.bot.keyboards import back_home_keyboard, home_keyboard
 from app.i18n import lang_display, t
@@ -30,7 +35,7 @@ async def cb_profile(callback: CallbackQuery, db_user, lang: str):
         tid=db_user.telegram_id,
         name=db_user.first_name or db_user.username or "-",
         language=lang_display(db_user.language),
-        status=db_user.status,
+        status=status_label(db_user.status, lang),
         joined=db_user.created_at.strftime("%Y-%m-%d"),
     )
     await answer_or_edit(callback, text, back_home_keyboard(lang))
@@ -46,10 +51,10 @@ async def cb_activity(callback: CallbackQuery, db_user, lang: str, session_facto
             .limit(10)
         )).scalars().all()
     if not rows:
-        text = t("no_transactions", lang)
+        text = t("no_activity", lang)
     else:
         lines = [
-            f"• {r.created_at.strftime('%m-%d %H:%M')} — {r.action}"
+            f"• {r.created_at.strftime('%m-%d %H:%M')} — {activity_label(r.action, lang)}"
             + (f": {r.details}" if r.details else "")
             for r in rows
         ]
@@ -66,7 +71,8 @@ async def cb_txhistory(callback: CallbackQuery, db_user, lang: str, session_fact
         text = t("no_transactions", lang)
     else:
         lines = [
-            f"• {x.transaction_id} — {x.kind} {money_str(x.amount)} BDT ({x.status})"
+            f"• {x.transaction_id} — {txn_kind_label(x.kind, lang)} "
+            f"{money_str(x.amount)} BDT ({status_label(x.status, lang)})"
             for x in txns
         ]
         title = "🧾 Transaction History" if lang == "en" else "🧾 লেনদেনের ইতিহাস"
@@ -85,7 +91,7 @@ async def cb_receipts(callback: CallbackQuery, db_user, lang: str, session_facto
             .limit(10)
         )).scalars().all()
     if not rows:
-        await answer_or_edit(callback, t("no_transactions", lang), back_home_keyboard(lang))
+        await answer_or_edit(callback, t("no_receipts", lang), back_home_keyboard(lang))
         return
     buttons = [[InlineKeyboardButton(
         text=f"📄 {r.receipt_number} — {money_str(r.amount)} BDT",

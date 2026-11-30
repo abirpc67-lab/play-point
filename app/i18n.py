@@ -115,9 +115,39 @@ STRINGS: dict[str, dict[str, str]] = {
         "bn": "💵 ডিপোজিটের পরিমাণ লিখুন (BDT):",
     },
     "deposit_created": {
-        "en": "✅ Deposit request created!\n💰 Amount: {amount} BDT\n📌 Status: Pending\n\nPay via {method} and send your reference. The admin will approve it.",
-        "bn": "✅ ডিপোজিটের আবেদন তৈরি হয়েছে!\n💰 পরিমাণ: {amount} BDT\n📌 স্ট্যাটাস: Pending\n\n{method} দিয়ে পাঠিয়ে রেফারেন্স দিন। অ্যাডমিন অনুমোদন দেবেন।",
+        "en": "✅ Deposit request created!\n💰 Amount: {amount} BDT\n📌 Status: Pending\n\nThe admin will verify your payment and approve it.",
+        "bn": "✅ ডিপোজিটের আবেদন তৈরি হয়েছে!\n💰 পরিমাণ: {amount} BDT\n📌 স্ট্যাটাস: Pending\n\nঅ্যাডমিন আপনার পেমেন্ট যাচাই করে অনুমোদন দেবেন।",
     },
+    "invalid_amount": {
+        "en": "❌ Invalid amount. Send a positive number.",
+        "bn": "❌ ভুল পরিমাণ। একটি ধনাত্মক সংখ্যা পাঠান।",
+    },
+    "no_activity": {
+        "en": "📜 No activity yet.",
+        "bn": "📜 এখনো কোনো কার্যকলাপ নেই।",
+    },
+    "no_receipts": {
+        "en": "📄 No receipts yet.",
+        "bn": "📄 এখনো কোনো রসিদ নেই।",
+    },
+    "no_cancellable_orders": {
+        "en": "🚫 No orders can be cancelled right now.",
+        "bn": "🚫 এখন বাতিল করার মতো কোনো অর্ডার নেই।",
+    },
+    "order_summary": {
+        "en": "🧾 Order Summary\n\n📦 Quantity: {quantity}\n💰 Total: {total} BDT\n🧾 Reference: {reference}",
+        "bn": "🧾 অর্ডারের বিবরণ\n\n📦 পরিমাণ: {quantity}\n💰 মোট: {total} BDT\n🧾 রেফারেন্স: {reference}",
+    },
+    "wallet_deposit": {"en": "⬆️ Deposit", "bn": "⬆️ ডিপোজিট"},
+    "wallet_withdraw": {"en": "⬇️ Withdraw", "bn": "⬇️ উত্তোলন"},
+    "admin_users": {"en": "👥 Users", "bn": "👥 ব্যবহারকারী"},
+    "admin_orders": {"en": "📋 Orders", "bn": "📋 অর্ডার"},
+    "admin_deposits": {"en": "⬆️ Deposits", "bn": "⬆️ ডিপোজিট"},
+    "admin_withdrawals": {"en": "⬇️ Withdrawals", "bn": "⬇️ উত্তোলন"},
+    "admin_products": {"en": "📦 Products", "bn": "📦 পণ্য"},
+    "admin_payments": {"en": "💳 Payments", "bn": "💳 পেমেন্ট"},
+    "admin_reports": {"en": "📊 Reports", "bn": "📊 রিপোর্ট"},
+    "admin_system": {"en": "⚙️ System", "bn": "⚙️ সিস্টেম"},
     "enter_withdraw_amount": {
         "en": "💵 Enter withdrawal amount (BDT). Available: {balance} BDT:",
         "bn": "💵 উত্তোলনের পরিমাণ লিখুন (BDT)। ব্যালেন্স: {balance} BDT:",

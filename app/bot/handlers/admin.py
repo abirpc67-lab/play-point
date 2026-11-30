@@ -15,6 +15,7 @@ from sqlalchemy import select
 
 from app.bot.handlers.common import answer_or_edit
 from app.bot.keyboards import admin_keyboard, admin_order_keyboard, admin_request_keyboard
+from app.bot.display import status_label
 from app.i18n import t
 from app.models import (
     DepositRequest,
@@ -104,7 +105,7 @@ async def cb_admin_users(callback: CallbackQuery, lang: str, session_factory):
     rows = []
     for u in users:
         rows.append([InlineKeyboardButton(
-            text=f"{'🟢' if u.status == 'active' else '🔴'} {u.username or u.first_name or u.telegram_id} ({u.status})",
+            text=f"{'🟢' if u.status == 'active' else '🔴'} {u.username or u.first_name or u.telegram_id} ({status_label(u.status, lang)})",
             callback_data=f"admin:user:{u.id}",
         )])
     rows.append([InlineKeyboardButton(text="⬅️ Admin", callback_data="admin:home")])
@@ -120,7 +121,7 @@ async def cb_admin_user_detail(callback: CallbackQuery, lang: str, session_facto
         user = await session.get(User, user_id)
         summary = await wallet_svc.wallet_summary(session, user_id) if user else None
     if user is None:
-        await callback.answer("Not found", show_alert=True)
+        await callback.answer(t("not_found", lang), show_alert=True)
         return
     action = (
         "admin:user:suspend" if user.status == "active" else "admin:user:reactivate"
@@ -132,7 +133,7 @@ async def cb_admin_user_detail(callback: CallbackQuery, lang: str, session_facto
     ])
     text = (
         f"👤 {user.first_name or ''} (@{user.username or '-'})\n"
-        f"🆔 {user.telegram_id}\n📌 Status: {user.status}\n"
+        f"🆔 {user.telegram_id}\n📌 Status: {status_label(user.status, lang)}\n"
         f"💰 Balance: {summary['available_str']} BDT (Pending: {summary['pending_str']})"
     )
     await answer_or_edit(callback, text, keyboard)
@@ -198,7 +199,7 @@ async def cb_admin_order_view(callback: CallbackQuery, lang: str, session_factor
         order = await orders_svc.get_order(session, order_id)
         user = await session.get(User, order.user_id) if order else None
     if order is None:
-        await callback.answer("Not found", show_alert=True)
+        await callback.answer(t("not_found", lang), show_alert=True)
         return
     from app.bot.handlers.orders import order_text  # noqa: PLC0415
     text = order_text(order, lang) + f"\n👤 User: @{user.username or user.telegram_id}"
@@ -276,10 +277,10 @@ async def cb_admin_deposit_view(callback: CallbackQuery, lang: str, session_fact
     async with session_factory() as session:
         dep = await session.get(DepositRequest, dep_id)
     if dep is None:
-        await callback.answer("Not found", show_alert=True)
+        await callback.answer(t("not_found", lang), show_alert=True)
         return
     text = (f"⬆️ Deposit #{dep.id}\n💰 {money_str(dep.amount)} BDT\n"
-            f"🔢 Reference: {dep.payment_reference or '-'}\n📌 {dep.status}")
+            f"🔢 Reference: {dep.payment_reference or '-'}\n📌 {status_label(dep.status, lang)}")
     await answer_or_edit(callback, text, admin_request_keyboard("dep", dep.id))
 
 
@@ -347,10 +348,10 @@ async def cb_admin_withdrawal_view(callback: CallbackQuery, lang: str, session_f
     async with session_factory() as session:
         wd = await session.get(WithdrawalRequest, wd_id)
     if wd is None:
-        await callback.answer("Not found", show_alert=True)
+        await callback.answer(t("not_found", lang), show_alert=True)
         return
     text = (f"⬇️ Withdrawal #{wd.id}\n💰 {money_str(wd.amount)} BDT\n"
-            f"🔢 Account: {wd.account_number or '-'}\n📌 {wd.status}")
+            f"🔢 Account: {wd.account_number or '-'}\n📌 {status_label(wd.status, lang)}")
     await answer_or_edit(callback, text, admin_request_keyboard("wd", wd.id))
 
 

@@ -75,7 +75,7 @@ async def cb_deposit_method(callback: CallbackQuery, lang: str, state: FSMContex
 async def deposit_amount(message: Message, lang: str, state: FSMContext, session_factory):
     amount = is_valid_amount(message.text or "")
     if amount is None:
-        await message.answer(t("invalid_quantity", lang))
+        await message.answer(t("invalid_amount", lang))
         return
     data = await state.get_data()
     async with session_factory() as session:
@@ -83,9 +83,7 @@ async def deposit_amount(message: Message, lang: str, state: FSMContext, session
     await state.update_data(amount=str(amount))
     await state.set_state(DepositStates.reference)
     await message.answer(
-        f"💳 {method.name} ({method.account_number})\n"
-        f"💰 {money_str(amount)} BDT\n\n"
-        + t("enter_payment_ref", lang, amount=money_str(amount), method=method.name,
+        t("enter_payment_ref", lang, amount=money_str(amount), method=method.name,
             account=method.account_number)
     )
 
@@ -157,7 +155,7 @@ async def cb_withdraw_method(
 async def withdraw_amount(message: Message, lang: str, state: FSMContext):
     amount = is_valid_amount(message.text or "")
     if amount is None:
-        await message.answer(t("invalid_quantity", lang))
+        await message.answer(t("invalid_amount", lang))
         return
     await state.update_data(amount=str(amount))
     await state.set_state(WithdrawStates.account)

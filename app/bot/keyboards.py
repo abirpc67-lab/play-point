@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from app.bot.display import status_label
 from app.i18n import t
 
 
@@ -161,7 +162,7 @@ def payment_method_keyboard(lang: str, methods: list, prefix: str) -> InlineKeyb
 def orders_keyboard(lang: str, orders: list) -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton(
-            text=f"{o.order_number} • {o.status}",
+            text=f"{o.order_number} • {status_label(o.status, lang)}",
             callback_data=f"ord:view:{o.id}",
         )]
         for o in orders
@@ -190,8 +191,8 @@ def order_detail_keyboard(lang: str, order) -> InlineKeyboardMarkup:
 def wallet_keyboard(lang: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text="⬆️ Deposit", callback_data="wallet:deposit"),
-            InlineKeyboardButton(text="⬇️ Withdraw", callback_data="wallet:withdraw"),
+            InlineKeyboardButton(text=t("wallet_deposit", lang), callback_data="wallet:deposit"),
+            InlineKeyboardButton(text=t("wallet_withdraw", lang), callback_data="wallet:withdraw"),
         ],
         [
             InlineKeyboardButton(text=t("menu_tx_history", lang), callback_data="menu:txhistory"),
@@ -203,20 +204,20 @@ def wallet_keyboard(lang: str) -> InlineKeyboardMarkup:
 def admin_keyboard(lang: str) -> InlineKeyboardMarkup:
     rows = [
         [
-            InlineKeyboardButton(text="👥 Users", callback_data="admin:users"),
-            InlineKeyboardButton(text="📋 Orders", callback_data="admin:orders"),
+            InlineKeyboardButton(text=t("admin_users", lang), callback_data="admin:users"),
+            InlineKeyboardButton(text=t("admin_orders", lang), callback_data="admin:orders"),
         ],
         [
-            InlineKeyboardButton(text="⬆️ Deposits", callback_data="admin:deposits"),
-            InlineKeyboardButton(text="⬇️ Withdrawals", callback_data="admin:withdrawals"),
+            InlineKeyboardButton(text=t("admin_deposits", lang), callback_data="admin:deposits"),
+            InlineKeyboardButton(text=t("admin_withdrawals", lang), callback_data="admin:withdrawals"),
         ],
         [
-            InlineKeyboardButton(text="📦 Products", callback_data="admin:products"),
-            InlineKeyboardButton(text="💳 Payments", callback_data="admin:paymethods"),
+            InlineKeyboardButton(text=t("admin_products", lang), callback_data="admin:products"),
+            InlineKeyboardButton(text=t("admin_payments", lang), callback_data="admin:paymethods"),
         ],
         [
-            InlineKeyboardButton(text="📊 Reports", callback_data="admin:reports"),
-            InlineKeyboardButton(text="⚙️ System", callback_data="admin:system"),
+            InlineKeyboardButton(text=t("admin_reports", lang), callback_data="admin:reports"),
+            InlineKeyboardButton(text=t("admin_system", lang), callback_data="admin:system"),
         ],
         [InlineKeyboardButton(text=t("home", lang), callback_data="nav:home")],
     ]

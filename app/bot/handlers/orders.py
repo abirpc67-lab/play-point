@@ -7,6 +7,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 from sqlalchemy import select
 
+from app.bot.display import category_label, kind_label, status_label
 from app.bot.handlers.common import answer_or_edit
 from app.bot.keyboards import back_home_keyboard, home_keyboard, order_detail_keyboard, orders_keyboard
 from app.i18n import t
@@ -25,15 +26,18 @@ class CancelStates(StatesGroup):
 def order_text(order: Order, lang: str) -> str:
     lines = [
         f"🆔 {order.order_number}",
-        f"📌 Status: {order.status}",
-        f"📦 Kind: {order.kind}" + (f" ({order.category})" if order.category else ""),
+        f"📌 Status: {status_label(order.status, lang)}",
+        f"📦 Kind: {kind_label(order.kind, lang)}"
+        + (f" ({category_label(order.category, lang)})" if order.category else ""),
         f"🔢 Quantity: {order.quantity}",
-        f"💰 Total: {money_str(order.total_amount)} BDT",
     ]
-    if order.payout_amount is not None:
+    # Sell orders: total == payout, so show only the payout line.
+    if order.kind in ("sell", "quick_sell"):
         lines.append(f"💵 Payout: {money_str(order.payout_amount)} BDT")
+    else:
+        lines.append(f"💰 Total: {money_str(order.total_amount)} BDT")
     if order.payment_reference:
-        lines.append(f"🔢 Reference: {order.payment_reference}")
+        lines.append(f"🧾 Reference: {order.payment_reference}")
     lines.append(f"📅 {order.created_at.strftime('%Y-%m-%d %H:%M')}")
     return "\n".join(lines)
 
@@ -121,11 +125,11 @@ async def cb_cancel_menu(callback: CallbackQuery, db_user, lang: str, session_fa
         )
         orders = list(result.scalars().all())
     if not orders:
-        await answer_or_edit(callback, t("no_orders", lang), back_home_keyboard(lang))
+        await answer_or_edit(callback, t("no_cancellable_orders", lang), back_home_keyboard(lang))
         return
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup  # noqa: PLC0415
     rows = [[InlineKeyboardButton(
-        text=f"{o.order_number} • {o.status}",
+        text=f"{o.order_number} • {status_label(o.status, lang)}",
         callback_data=f"ord:cancel:{o.id}",
     )] for o in orders]
     rows.append([

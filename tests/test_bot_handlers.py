@@ -418,6 +418,110 @@ async def test_playpass_tap_with_price_asks_quantity(session, session_factory, f
     assert fake_state.data["category"] == "playpass_offer"
 
 
+async def test_display_labels():
+    from app.bot.display import (  # noqa: PLC0415
+        activity_label,
+        category_label,
+        kind_label,
+        status_label,
+        txn_kind_label,
+    )
+    assert status_label("pending", "en") == "Pending"
+    assert status_label("under_review", "bn") == "Under Review"
+    assert status_label("completed", "bn") == "সম্পন্ন"
+    assert status_label("cancellation_requested", "en") == "Cancellation Requested"
+    assert kind_label("quick_sell", "en") == "Quick Sell"
+    assert kind_label("sell", "bn") == "বিক্রি"
+    assert category_label("play_credit", "en") == "Play Credit"
+    assert category_label("coupon", "bn") == "ডিসকাউন্ট কুপন"
+    assert category_label("playpass_offer", "en") == "PlayPass Offer"
+    assert txn_kind_label("sell_pending", "en") == "Sell — payout pending"
+    assert txn_kind_label("deposit", "bn") == "ডিপোজিট"
+    assert activity_label("user.suspend", "bn") == "অ্যাকাউন্ট স্থগিত"
+    # Unknown codes are prettified, never shown raw.
+    assert status_label("weird_status", "en") == "Weird Status"
+    assert txn_kind_label("some_new_kind", "en") == "Some New Kind"
+
+
+async def test_order_text_sell_shows_payout_not_total(session):
+    from app.bot.handlers.orders import order_text  # noqa: PLC0415
+    from app.models import Order  # noqa: PLC0415
+    from datetime import datetime
+    from decimal import Decimal
+    order = Order(
+        order_number="PP-20261130-000001", user_id=1, kind="sell",
+        created_at=datetime(2026, 11, 30, 15, 0),
+        category="play_credit", quantity=Decimal("10"),
+        unit_price=Decimal("8.00"), total_amount=Decimal("80.00"),
+        payout_amount=Decimal("80.00"), status="pending",
+    )
+    text = order_text(order, "en")
+    assert "Status: Pending" in text
+    assert "Kind: Sell (Play Credit)" in text
+    assert "Payout: 80.00 BDT" in text
+    assert "Total:" not in text
+    text_bn = order_text(order, "bn")
+    assert "বিক্রি" in text_bn
+
+
+async def test_order_text_buy_shows_total_not_payout(session):
+    from app.bot.handlers.orders import order_text  # noqa: PLC0415
+    from app.models import Order  # noqa: PLC0415
+    from datetime import datetime
+    from decimal import Decimal
+    order = Order(
+        order_number="PP-20261130-000002", user_id=1, kind="buy",
+        created_at=datetime(2026, 11, 30, 15, 0),
+        category=None, quantity=Decimal("5"),
+        unit_price=Decimal("10.00"), total_amount=Decimal("50.00"),
+        payout_amount=None, status="under_review",
+    )
+    text = order_text(order, "en")
+    assert "Total: 50.00 BDT" in text
+    assert "Payout:" not in text
+    assert "Status: Under Review" in text
+
+
+async def test_activity_empty_state(session_factory, fake_state):
+    from app.bot.handlers import dashboard as dash_h  # noqa: PLC0415
+    user = SimpleNamespace(id=640, telegram_id=640, first_name="NoAct")
+    cb = FakeCallback("menu:activity", user_id=640)
+    await dash_h.cb_activity(
+        cb, db_user=user, lang="en", session_factory=session_factory,
+    )
+    assert "No activity yet" in cb.message.edited[0][0]
+
+
+async def test_receipts_empty_state(session_factory):
+    from app.bot.handlers import dashboard as dash_h  # noqa: PLC0415
+    user = SimpleNamespace(id=641, telegram_id=641)
+    cb = FakeCallback("menu:receipts", user_id=641)
+    await dash_h.cb_receipts(
+        cb, db_user=user, lang="en", session_factory=session_factory,
+    )
+    assert "No receipts yet" in cb.message.edited[0][0]
+
+
+async def test_cancel_menu_empty_state(session_factory):
+    from app.bot.handlers import orders as orders_h  # noqa: PLC0415
+    user = SimpleNamespace(id=642, telegram_id=642)
+    cb = FakeCallback("menu:cancel", user_id=642)
+    await orders_h.cb_cancel_menu(
+        cb, db_user=user, lang="en", session_factory=session_factory,
+    )
+    assert "No orders can be cancelled" in cb.message.edited[0][0]
+
+
+async def test_wallet_keyboard_is_bilingual():
+    from app.bot.keyboards import wallet_keyboard  # noqa: PLC0415
+    labels_en = [b.text for row in wallet_keyboard("en").inline_keyboard for b in row]
+    labels_bn = [b.text for row in wallet_keyboard("bn").inline_keyboard for b in row]
+    assert "⬆️ Deposit" in labels_en
+    assert "⬆️ ডিপোজিট" in labels_bn
+    assert "⬇️ Withdraw" in labels_en
+    assert "⬇️ উত্তোলন" in labels_bn
+
+
 async def test_all_dashboard_buttons_exist():
     from app.bot.keyboards import dashboard_keyboard  # noqa: PLC0415
     kb = dashboard_keyboard("en")

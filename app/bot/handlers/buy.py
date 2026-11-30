@@ -166,14 +166,11 @@ async def buy_reference(message: Message, lang: str, state: FSMContext):
     await state.update_data(reference=reference)
     data = await state.get_data()
     total = Decimal(data["quantity"]) * Decimal(data["unit_price"])
-    summary = (
-        f"🧾 Order Summary\n\n"
-        f"📦 Quantity: {data['quantity']}\n"
-        f"💰 Total: {money_str(total)} BDT\n"
-        f"🔢 Reference: {reference}"
-    )
     await message.answer(
-        summary,
+        t(
+            "order_summary", lang,
+            quantity=data["quantity"], total=money_str(total), reference=reference,
+        ),
         reply_markup=confirm_cancel_keyboard(lang, "buy:confirm"),
     )
 
