@@ -4,6 +4,8 @@ Callback data is kept short (Telegram's 64-byte limit).
 """
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from app.bot.display import status_label
@@ -63,12 +65,25 @@ def home_keyboard(lang: str) -> InlineKeyboardMarkup:
     ])
 
 
-def order_created_keyboard(lang: str) -> InlineKeyboardMarkup:
+def order_created_keyboard(lang: str, order_number: str | None = None, amount: str | None = None, amount_label: str = "Payout") -> InlineKeyboardMarkup:
     """Order-created reply: a DM Admin button (message the admin about this
-    order) above Home. Admin link is the owner's Telegram, same as the
-    Custom Amount flow's Contact Admin button."""
+    order) above Home. The button opens the admin chat with a pre-filled
+    message carrying the order ID, amount and status, so the user connects
+    with all the details ready — they just tap send (Telegram never
+    auto-sends a pre-filled message). Admin link is the owner's Telegram,
+    same as the Custom Amount flow's Contact Admin button."""
+    if order_number and amount is not None:
+        prefill = (
+            "Hi! I need help with my order.\n"
+            f"🆔 Order ID: {order_number}\n"
+            f"💰 {amount_label}: {amount} BDT\n"
+            "📌 Status: Pending"
+        )
+        url = "https://t.me/abirhasan6738?text=" + quote(prefill)
+    else:
+        url = "https://t.me/abirhasan6738"
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=t("contact_admin", lang), url="https://t.me/abirhasan6738")],
+        [InlineKeyboardButton(text=t("contact_admin", lang), url=url)],
         [InlineKeyboardButton(text=t("home", lang), callback_data="nav:home")],
     ])
 

@@ -730,11 +730,16 @@ async def test_new_sell_order_dms_admin_with_amount_status_and_id(session, sessi
     )
     confirm_text = cb.message.edited[0][0]
     assert "Sell order created" in confirm_text
-    # The order-created reply has a DM Admin button for the seller.
+    # The order-created reply has a DM Admin button for the seller, with the
+    # order details pre-filled in the message text.
+    from urllib.parse import unquote  # noqa: PLC0415
     reply_markup = cb.message.edited[0][1]
     reply_buttons = [b for row in reply_markup.inline_keyboard for b in row]
     contact = [b for b in reply_buttons if b.url]
-    assert contact and contact[0].url == "https://t.me/abirhasan6738"
+    assert contact and contact[0].url.startswith("https://t.me/abirhasan6738?text=")
+    prefill = unquote(contact[0].url)
+    assert "Order ID" in prefill and "PP-" in prefill
+    assert "1,750.00" in prefill and "Pending" in prefill
     assert "Contact Admin" in contact[0].text
     assert cb.bot.sent, "admin was not DM'd about the new order"
     chat_id, dm_text, markup = cb.bot.sent[0]
@@ -750,6 +755,27 @@ async def test_new_sell_order_dms_admin_with_amount_status_and_id(session, sessi
     dm = [b for b in buttons if b.url]
     assert dm and dm[0].text == "💬 DM Seller"
     assert dm[0].url == "https://t.me/seller1"
+
+
+async def test_order_created_keyboard_prefills_order_details():
+    from urllib.parse import unquote  # noqa: PLC0415
+    from app.bot.keyboards import order_created_keyboard  # noqa: PLC0415
+    kb = order_created_keyboard(
+        "en", order_number="PP-20261130-123456", amount="2,200.00",
+    )
+    contact = [b for row in kb.inline_keyboard for b in row if b.url][0]
+    assert contact.url.startswith("https://t.me/abirhasan6738?text=")
+    prefill = unquote(contact.url)
+    assert prefill == (
+        "Hi! I need help with my order.\n"
+        "🆔 Order ID: PP-20261130-123456\n"
+        "💰 Payout: 2,200.00 BDT\n"
+        "📌 Status: Pending"
+    )
+    # No order details -> plain admin link, still works.
+    kb2 = order_created_keyboard("en")
+    contact2 = [b for row in kb2.inline_keyboard for b in row if b.url][0]
+    assert contact2.url == "https://t.me/abirhasan6738"
 
 
 async def test_user_dm_url_falls_back_to_id_link():
@@ -787,11 +813,16 @@ async def test_new_buy_order_dms_admin_with_amount_status_and_id(session, sessio
     await buy_h.cb_buy_confirm(
         cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
     )
-    # The order-created reply has a DM Admin button for the buyer.
+    # The order-created reply has a DM Admin button for the buyer, with the
+    # order details pre-filled in the message text.
+    from urllib.parse import unquote  # noqa: PLC0415
     reply_markup = cb.message.edited[0][1]
     reply_buttons = [b for row in reply_markup.inline_keyboard for b in row]
     contact = [b for b in reply_buttons if b.url]
-    assert contact and contact[0].url == "https://t.me/abirhasan6738"
+    assert contact and contact[0].url.startswith("https://t.me/abirhasan6738?text=")
+    prefill = unquote(contact[0].url)
+    assert "Order ID" in prefill and "PP-" in prefill
+    assert "1,000.00" in prefill and "Pending" in prefill
     assert "Contact Admin" in contact[0].text
     assert cb.bot.sent, "admin was not DM'd about the new order"
     chat_id, dm_text, markup = cb.bot.sent[0]

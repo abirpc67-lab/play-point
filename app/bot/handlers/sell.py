@@ -306,7 +306,10 @@ async def cb_sell_confirm(
     await answer_or_edit(
         callback,
         t("sell_order_created", lang, order_id=order.order_number, amount=money_str(order.payout_amount or 0)),
-        order_created_keyboard(lang),
+        order_created_keyboard(
+            lang, order_number=order.order_number,
+            amount=money_str(order.payout_amount or 0), amount_label="Payout",
+        ),
     )
     # The admin gets a DM for every new order — order ID, seller, product,
     # quantity, payout and status, with Approve/Reject right in the DM.
