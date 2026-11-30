@@ -1,12 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
+{% if msg %}
+<p class="success-banner">✅ {{ msg }}</p>
+{% endif %}
 {% if error %}
 <p class="error-banner">❌ {{ error }}</p>
 {% endif %}
 <div class="table-wrap">
 <table class="kv">
+  {% set copyable = ["Payment ref", "Reference", "Telegram ID", "Order"] %}
   {% for label, value in fields %}
-  <tr><th>{{ label }}</th><td>{{ value }}</td></tr>
+  <tr><th>{{ label }}</th><td>{{ value }}{% if label in copyable and value != "—" %} <button type="button" class="copy-btn" data-copy="{{ value }}" title="Copy to clipboard">📋 Copy</button>{% endif %}</td></tr>
   {% endfor %}
 </table>
 </div>

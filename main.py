@@ -58,10 +58,11 @@ async def main() -> int:
             await admin_svc.bootstrap_super_admin(session, tid)
     logger.info("Database ready. Bootstrap super admins: %s", sorted(settings.admin_ids))
 
-    admin_app = create_admin_app(session_factory, settings)
+    admin_app = None
     web_only = os.getenv("PLAY_POINT_WEB_ONLY", "") == "1"
 
     if web_only:
+        admin_app = create_admin_app(session_factory, settings)
         logger.info("Web-only mode: dashboard at http://%s:%s", settings.web_host, settings.web_port)
         await _serve_web(admin_app, settings)
         return 0
@@ -78,6 +79,9 @@ async def main() -> int:
     logger.info("Bot token present: %s", mask_secret(settings.bot_token))
     bot = create_bot(settings)
     dp = create_dispatcher(session_factory, settings)
+    # The dashboard gets the bot so web approve/reject decisions notify
+    # users on Telegram, exactly like the /admin panel does.
+    admin_app = create_admin_app(session_factory, settings, bot=bot)
 
     import uvicorn  # noqa: PLC0415
 

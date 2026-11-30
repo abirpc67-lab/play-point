@@ -1,35 +1,45 @@
-/* PLAY POINT Admin — smart dark dashboard (no external dependencies). */
+/* PLAY POINT Admin — smart dark dashboard (no external dependencies).
+   Color system v2 (owner order 30 Nov 22:53): deep navy base, vivid
+   emerald primary, gold for money figures, green Approve / red Reject,
+   consistent status badges. Dark theme is the default. */
 :root {
-  --bg: #0b1220;
-  --surface: #111a2e;
-  --surface-2: #16213a;
-  --text: #e6edf7;
-  --muted: #8fa0b8;
-  --border: #22304d;
-  --accent: #22c55e;
-  --accent-dark: #16a34a;
-  --accent-soft: rgba(34, 197, 94, .14);
+  --bg: #070d18;
+  --surface: #0e1729;
+  --surface-2: #13203a;
+  --text: #eef3fb;
+  --muted: #93a3bd;
+  --border: #1e2d4a;
+  --accent: #10b981;
+  --accent-bright: #34d399;
+  --accent-dark: #059669;
+  --accent-soft: rgba(16, 185, 129, .14);
+  --gold: #fbbf24;
+  --gold-soft: rgba(251, 191, 36, .14);
   --warn: #f59e0b;
-  --danger: #ef4444;
+  --danger: #f43f5e;
+  --danger-dark: #e11d48;
   --info: #38bdf8;
-  --sidebar: #0d1526;
+  --sidebar: #0a1120;
   --sidebar-text: #c3cede;
-  --radius: 12px;
-  --shadow: 0 8px 24px rgba(0, 0, 0, .35);
+  --radius: 14px;
+  --shadow: 0 10px 30px rgba(0, 0, 0, .45);
 }
 html[data-theme="light"] {
-  --bg: #f1f5f9;
+  --bg: #eef2f7;
   --surface: #ffffff;
-  --surface-2: #f8fafc;
-  --text: #1b2433;
+  --surface-2: #f1f5f9;
+  --text: #16233a;
   --muted: #64748b;
   --border: #e2e8f0;
-  --accent: #0e9f6e;
-  --accent-dark: #0b7a55;
-  --accent-soft: rgba(14, 159, 110, .12);
-  --sidebar: #111827;
+  --accent: #059669;
+  --accent-bright: #10b981;
+  --accent-dark: #047857;
+  --accent-soft: rgba(5, 150, 105, .12);
+  --gold: #d97706;
+  --gold-soft: rgba(217, 119, 6, .12);
+  --sidebar: #0f172a;
   --sidebar-text: #d1d5db;
-  --shadow: 0 8px 24px rgba(15, 23, 42, .08);
+  --shadow: 0 10px 30px rgba(15, 23, 42, .10);
 }
 * { box-sizing: border-box; }
 body {
@@ -80,8 +90,8 @@ html[data-theme="light"] .nav-search { background: #1f2937; color: #e5e7eb; bord
   font-size: 14px;
   white-space: nowrap;
 }
-.nav-item:hover { background: #1c2942; text-decoration: none; color: #fff; }
-.nav-item.active { background: var(--accent); color: #fff; font-weight: 600; }
+.nav-item:hover { background: var(--surface-2); text-decoration: none; color: #fff; }
+.nav-item.active { background: var(--accent-soft); color: var(--accent-bright); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
 .nav-item .nav-icon { width: 20px; text-align: center; flex-shrink: 0; }
 .side-foot { margin-top: 24px; padding: 12px 10px 0; border-top: 1px solid #1e293b; font-size: 13px; color: #9ca3af; }
 .side-foot a { color: #9ca3af; }
@@ -111,6 +121,8 @@ h2 { font-size: 18px; margin: 26px 0 12px; }
 .card-label { font-size: 13px; color: var(--muted); font-weight: 600; }
 .card-bn { font-size: 12px; color: var(--muted); }
 .card-value { font-size: 24px; font-weight: 800; margin-top: 4px; word-break: break-word; }
+/* Money figures always read gold — credits, debits, revenue. */
+.card-value.money { color: var(--gold); }
 
 /* ---------- charts ---------- */
 .charts { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin-bottom: 22px; }
@@ -138,10 +150,10 @@ th { background: var(--surface-2); color: var(--muted); font-weight: 600; white-
 tr:last-child td { border-bottom: none; }
 tbody tr:hover { background: var(--surface-2); }
 table.kv th { width: 200px; }
-.badge { display: inline-block; background: var(--accent-soft); color: var(--accent); padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; text-transform: capitalize; }
+.badge { display: inline-block; background: var(--accent-soft); color: var(--accent-bright); padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; text-transform: capitalize; }
 .badge-pending, .badge-under_review { background: rgba(245, 158, 11, .16); color: var(--warn); }
-.badge-completed, .badge-approved, .badge-active { background: rgba(34, 197, 94, .16); color: var(--accent); }
-.badge-cancelled, .badge-rejected, .badge-suspended { background: rgba(239, 68, 68, .16); color: var(--danger); }
+.badge-completed, .badge-approved, .badge-active { background: var(--accent-soft); color: var(--accent-bright); }
+.badge-cancelled, .badge-rejected, .badge-suspended { background: rgba(244, 63, 94, .16); color: var(--danger); }
 
 /* ---------- forms / search / filter ---------- */
 .form { display: flex; flex-direction: column; gap: 10px; max-width: 520px; }
@@ -200,9 +212,19 @@ button:hover, .btn:hover { background: var(--accent-dark); text-decoration: none
   .status-row { grid-template-columns: 84px 1fr 36px; }
 }
 
-/* ---------- error banner / payment proof ---------- */
+/* ---------- error / success banners / payment proof ---------- */
+.success-banner {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  color: var(--accent-bright);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  font-weight: 600;
+  font-size: 14px;
+  margin: 0 0 16px;
+}
 .error-banner {
-  background: rgba(239, 68, 68, .14);
+  background: rgba(244, 63, 94, .14);
   border: 1px solid var(--danger);
   color: var(--danger);
   border-radius: var(--radius);
@@ -224,7 +246,56 @@ button:hover, .btn:hover { background: var(--accent-dark); text-decoration: none
 /* ---------- approve / reject: big thumb-friendly buttons ---------- */
 /* The second form in the actions row is always the Reject action. */
 .actions form:nth-of-type(2) button { background: var(--danger); }
-.actions form:nth-of-type(2) button:hover { background: #dc2626; }
+.actions form:nth-of-type(2) button:hover { background: var(--danger-dark); }
+
+/* ---------- list-page row actions (Approve green / Reject red) ---------- */
+.row-actions { display: inline-flex; gap: 8px; align-items: center; }
+.row-actions form { margin: 0; }
+.row-actions button { padding: 8px 14px; font-size: 13px; font-weight: 700; border-radius: 8px; }
+.btn-approve { background: var(--accent); color: #fff; }
+.btn-approve:hover { background: var(--accent-dark); }
+.btn-reject { background: var(--danger); color: #fff; }
+.btn-reject:hover { background: var(--danger-dark); }
+
+/* ---------- copy-to-clipboard buttons on detail pages ---------- */
+.copy-btn {
+  background: transparent;
+  color: var(--accent-bright);
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 999px;
+  margin-left: 8px;
+  white-space: nowrap;
+}
+.copy-btn:hover { background: var(--accent-soft); border-color: var(--accent); }
+
+/* ---------- pending attention (home) ---------- */
+.attention-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 22px; }
+.attention-item {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  box-shadow: var(--shadow);
+}
+.attention-item .proof-thumb {
+  width: 64px; height: 64px; object-fit: cover; flex-shrink: 0;
+  border: 1px solid var(--border); border-radius: 10px;
+}
+.attention-body { flex: 1; min-width: 0; }
+.attention-kind { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--warn); }
+.attention-title { font-weight: 700; margin-top: 2px; }
+.attention-sub { font-size: 13px; color: var(--muted); }
+.attention-amount { font-size: 14px; font-weight: 700; color: var(--gold); margin-top: 2px; }
+
+/* ---------- login ---------- */
+.login-box { border-top: 3px solid var(--accent); }
 
 /* ---------- mobile-first (phone dashboard) ---------- */
 @media (max-width: 640px) {
@@ -242,6 +313,13 @@ button:hover, .btn:hover { background: var(--accent-dark); text-decoration: none
   table#pp-table .btn, table#pp-table-2 .btn { min-height: 44px; display: inline-flex; align-items: center; }
   .actions form { flex: 1 1 140px; }
   .actions button, .actions .btn { min-height: 48px; width: 100%; font-size: 16px; }
+  /* List-page Approve/Reject stack full-width — easy thumb targets. */
+  .row-actions { display: flex; flex-direction: column; width: 100%; gap: 8px; }
+  .row-actions form { width: 100%; }
+  .row-actions button { min-height: 48px; width: 100%; font-size: 16px; }
+  /* Pending-attention cards stack on phones. */
+  .attention-item { flex-wrap: wrap; }
+  .attention-item .row-actions { margin-top: 4px; }
   .login-box { padding: 24px 20px; }
   /* Key lists become stacked cards — no wide-table horizontal scroll. */
   .table-wrap { overflow-x: visible; border: none; background: transparent; box-shadow: none; }

@@ -64,6 +64,34 @@
     wireTableFilter("table-filter", "pp-table", "filter-count");
     wireTableFilter("table-filter-2", "pp-table-2", "filter-count-2");
 
+    /* Copy-to-clipboard buttons on detail pages (TrxID, Telegram ID…). */
+    document.querySelectorAll(".copy-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var text = btn.getAttribute("data-copy") || "";
+        function done() {
+          var old = btn.textContent;
+          btn.textContent = "✅ Copied";
+          setTimeout(function () { btn.textContent = old; }, 1500);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+        } else {
+          fallbackCopy(text);
+          done();
+        }
+      });
+    });
+    function fallbackCopy(text) {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch (e) { /* clipboard unavailable — ignore */ }
+    }
+
     /* Colour status words inside plain table cells as badges. */
     var STATUSES = ["pending", "under_review", "completed", "cancelled", "rejected", "approved", "active", "suspended"];
     document.querySelectorAll("table td").forEach(function (td) {

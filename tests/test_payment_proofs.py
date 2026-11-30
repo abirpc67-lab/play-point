@@ -24,6 +24,7 @@ from app.services import admin as admin_svc
 from app.services import orders as orders_svc
 from app.services import payments as payments_svc
 from app.services import proofs as proofs_svc
+from app.services import wallet as wallet_svc
 from tests.conftest import make_buy_product, make_method, make_user
 from tests.test_bot_handlers import FakeMessage, fake_state  # noqa: F401  (fixture reuse)
 
@@ -464,10 +465,11 @@ async def test_web_orders_list_links_and_detail_by_id_or_number(web_env):
         assert "Approve" in detail.text and "Reject" in detail.text
         assert "proof-img" in detail.text
         assert f"/proofs/order_{order.id}.jpg" in detail.text
-    # Approve by order number also works.
+    # Approve by order number also works (redirect carries a success msg).
     resp = client.post(f"/orders/{order.order_number}/approve", follow_redirects=False)
     assert resp.status_code == 303
-    assert resp.headers["location"] == f"/orders/{order.id}"
+    assert resp.headers["location"].startswith(f"/orders/{order.id}?msg=")
+    assert "success-banner" in client.get(resp.headers["location"]).text
 
 
 async def test_web_missing_order_renders_html_404_not_json(web_env):
@@ -484,3 +486,172 @@ async def test_web_missing_order_renders_html_404_not_json(web_env):
     resp = client.post("/orders/99999/approve", follow_redirects=False)
     assert resp.status_code == 404
     assert "error-banner" in resp.text
+
+
+async def test_web_list_actions_approve_reject_from_lists(web_env):
+    """List-page Approve/Reject: buttons on /orders, /deposits,
+    /withdrawals, /cancellations + home attention; POST with next= stays
+    on the list with a success banner; unsafe next falls back to detail."""
+    client, factory, tmp_path = web_env
+    async with factory() as s:
+        product = await make_buy_product(s)
+        method = await make_method(s)
+        user = await make_user(s, telegram_id=667)
+        order = await orders_svc.create_buy_order(s, user, product.id, 1, method.id, "AB12CD34")
+        order.payment_proof_path = f"order_{order.id}.jpg"
+        order2 = await orders_svc.create_buy_order(s, user, product.id, 2, method.id, "CD34EF56")
+        order3 = await orders_svc.create_buy_order(s, user, product.id, 3, method.id, "EF56GH78")
+        order4 = await orders_svc.create_buy_order(s, user, product.id, 4, method.id, "GH78IJ90")
+        dep = await payments_svc.create_deposit_request(s, user, method.id, "500", "76EDB575")
+        dep.payment_proof_path = f"deposit_{dep.id}.jpg"
+        # Fund the user so a withdrawal request can be created.
+        fund = await payments_svc.create_deposit_request(s, user, method.id, "200", "ZZ11YY22")
+        await wallet_svc.approve_deposit(s, fund.id, 999001)
+        wd = await payments_svc.create_withdrawal_request(s, user, method.id, "80", "01712345678")
+        req = await orders_svc.request_cancellation(s, user, order2.id, "changed my mind")
+        await s.commit()
+    (tmp_path / f"order_{order.id}.jpg").write_bytes(b"fake-jpeg")
+    (tmp_path / f"deposit_{dep.id}.jpg").write_bytes(b"fake-jpeg")
+
+    # Lists show Approve/Reject forms for pending items only.
+    orders_page = client.get("/orders")
+    assert f'action="/orders/{order.id}/approve"' in orders_page.text
+    assert f'action="/orders/{order.id}/reject"' in orders_page.text
+    assert 'name="next" value="/orders"' in orders_page.text
+    assert f'action="/orders/{order2.id}/approve"' not in orders_page.text  # cancellation_requested
+    assert f'action="/deposits/{dep.id}/approve"' in client.get("/deposits").text
+    assert f'action="/withdrawals/{wd.id}/approve"' in client.get("/withdrawals").text
+    assert f'action="/cancellations/{req.id}/approve"' in client.get("/cancellations").text
+    # Home attention section lists them with proof thumbnails + revenue.
+    home = client.get("/")
+    assert "Pending attention" in home.text
+    assert order.order_number in home.text
+    assert f"/proofs/order_{order.id}.jpg" in home.text
+    assert f"/proofs/deposit_{dep.id}.jpg" in home.text
+    assert "Revenue" in home.text
+    assert "Today — revenue" in home.text
+
+    # Approve the order from the list: stays on the list with a banner.
+    resp = client.post(f"/orders/{order.id}/approve", data={"next": "/orders"}, follow_redirects=False)
+    assert resp.status_code == 303
+    assert resp.headers["location"].startswith("/orders?msg=")
+    page = client.get(resp.headers["location"])
+    assert "success-banner" in page.text
+    assert "approved" in page.text.lower()
+    assert f'action="/orders/{order.id}/approve"' not in page.text  # no longer pending
+    # Reject the deposit from its list.
+    resp = client.post(f"/deposits/{dep.id}/reject", data={"next": "/deposits"}, follow_redirects=False)
+    assert resp.status_code == 303
+    assert "success-banner" in client.get(resp.headers["location"]).text
+    # Approve the withdrawal + cancellation from their lists.
+    for url, next_url in ((f"/withdrawals/{wd.id}/approve", "/withdrawals"),
+                          (f"/cancellations/{req.id}/approve", "/cancellations")):
+        resp = client.post(url, data={"next": next_url}, follow_redirects=False)
+        assert resp.status_code == 303, url
+        assert "success-banner" in client.get(resp.headers["location"]).text
+    # Approve is idempotent: approving an already-approved order succeeds again.
+    resp = client.post(f"/orders/{order.id}/approve", data={"next": "/orders"}, follow_redirects=False)
+    assert resp.status_code == 303
+    assert resp.headers["location"].startswith("/orders?msg=")
+    # Reject-then-approve is a real error: rejected is terminal.
+    resp = client.post(f"/orders/{order3.id}/reject", data={"next": "/orders"}, follow_redirects=False)
+    assert resp.status_code == 303
+    assert resp.headers["location"].startswith("/orders?msg=")
+    resp = client.post(f"/orders/{order3.id}/approve", data={"next": "/orders"}, follow_redirects=False)
+    assert resp.status_code == 303
+    assert resp.headers["location"].startswith("/orders?error=")
+    assert "error-banner" in client.get(resp.headers["location"]).text
+    # Unsafe next falls back to the detail page, never an external URL.
+    resp = client.post(f"/orders/{order4.id}/approve", data={"next": "https://evil.example/x"}, follow_redirects=False)
+    assert resp.status_code == 303
+    assert resp.headers["location"].startswith(f"/orders/{order4.id}")
+    assert "evil.example" not in resp.headers["location"]
+
+
+async def test_web_detail_copy_buttons(web_env):
+    """Detail pages carry copy buttons for TrxID/reference + Telegram ID."""
+    client, factory, _ = web_env
+    async with factory() as s:
+        product = await make_buy_product(s)
+        method = await make_method(s)
+        user = await make_user(s, telegram_id=669, username="copyuser")
+        order = await orders_svc.create_buy_order(s, user, product.id, 1, method.id, "AB12CD34")
+        dep = await payments_svc.create_deposit_request(s, user, method.id, "500", "76EDB575")
+        await s.commit()
+    assert 'class="copy-btn" data-copy="AB12CD34"' in client.get(f"/orders/{order.id}").text
+    assert 'class="copy-btn" data-copy="76EDB575"' in client.get(f"/deposits/{dep.id}").text
+    assert 'class="copy-btn" data-copy="669"' in client.get(f"/users/{user.id}").text
+
+
+class _FakeBot:
+    def __init__(self):
+        self.sent = []
+
+    async def send_message(self, chat_id, text):
+        self.sent.append((chat_id, text))
+
+
+class _FailingBot:
+    async def send_message(self, chat_id, text):
+        raise RuntimeError("telegram down")
+
+
+async def _web_client_with_bot(tmp_path, bot):
+    """Logged-in TestClient whose app was given a (fake) bot."""
+    from app.web.admin_app import create_admin_app  # noqa: PLC0415
+    db_path = tmp_path / "webbot.db"
+    eng = create_async_engine(f"sqlite+aiosqlite:///{db_path}")
+    async with eng.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(eng, expire_on_commit=False)
+    async with factory() as s:
+        await admin_svc.ensure_roles_exist(s)
+        await admin_svc.bootstrap_super_admin(s, 999001)
+    app = create_admin_app(factory, Settings(), bot=bot)
+    client = TestClient(app)
+    resp = client.post("/login", data={"telegram_id": "999001"}, follow_redirects=False)
+    assert resp.status_code == 303, resp.text
+    return client, factory, eng
+
+
+async def test_web_notify_user_on_approve_with_bot(tmp_path):
+    """Web approve notifies the user on Telegram, like /admin does."""
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        async with factory() as s:
+            product = await make_buy_product(s)
+            method = await make_method(s)
+            user = await make_user(s, telegram_id=668)
+            order = await orders_svc.create_buy_order(s, user, product.id, 1, method.id, "AB12CD34")
+            dep = await payments_svc.create_deposit_request(s, user, method.id, "500", "76EDB575")
+            await s.commit()
+        resp = client.post(f"/orders/{order.id}/approve", follow_redirects=False)
+        assert resp.status_code == 303
+        resp = client.post(f"/deposits/{dep.id}/reject", follow_redirects=False)
+        assert resp.status_code == 303
+        assert fake.sent == [
+            (668, f"✅ Your order {order.order_number} was approved!"),
+            (668, "❌ Your deposit request was rejected."),
+        ]
+    finally:
+        await eng.dispose()
+
+
+async def test_web_notify_failure_never_breaks_action(tmp_path):
+    """A failing Telegram send must not break the admin action."""
+    client, factory, eng = await _web_client_with_bot(tmp_path, _FailingBot())
+    try:
+        async with factory() as s:
+            product = await make_buy_product(s)
+            method = await make_method(s)
+            user = await make_user(s, telegram_id=670)
+            order = await orders_svc.create_buy_order(s, user, product.id, 1, method.id, "AB12CD34")
+            await s.commit()
+        resp = client.post(f"/orders/{order.id}/approve", follow_redirects=False)
+        assert resp.status_code == 303
+        async with factory() as s:
+            saved = await orders_svc.get_order(s, order.id)
+            assert saved.status == "approved"
+    finally:
+        await eng.dispose()

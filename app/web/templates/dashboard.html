@@ -1,5 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
+{% if msg %}
+<p class="success-banner">✅ {{ msg }}</p>
+{% endif %}
+{% if error %}
+<p class="error-banner">❌ {{ error }}</p>
+{% endif %}
 {% set card_meta = {
   "Total Users": ("👥", "মোট ব্যবহারকারী"),
   "Active Users": ("✅", "সক্রিয় ব্যবহারকারী"),
@@ -22,11 +28,44 @@
     <div class="card-body">
       <div class="card-label">{{ label }}</div>
       {% if meta[1] %}<div class="card-bn">{{ meta[1] }}</div>{% endif %}
-      <div class="card-value">{{ value }}</div>
+      <div class="card-value{% if "BDT" in label %} money{% endif %}">{{ value }}</div>
     </div>
   </div>
   {% endfor %}
 </div>
+
+<h2>💰 Revenue · বিক্রয়</h2>
+<div class="cards revenue-cards">
+  <div class="card"><div class="card-body"><div class="card-label">Today — orders</div><div class="card-value">{{ revenue.today_orders }}</div></div></div>
+  <div class="card"><div class="card-body"><div class="card-label">Today — revenue</div><div class="card-value money">{{ revenue.today_revenue }} BDT</div></div></div>
+  <div class="card"><div class="card-body"><div class="card-label">This month — orders</div><div class="card-value">{{ revenue.month_orders }}</div></div></div>
+  <div class="card"><div class="card-body"><div class="card-label">This month — revenue</div><div class="card-value money">{{ revenue.month_revenue }} BDT</div></div></div>
+</div>
+
+<h2>⏳ Pending attention · অপেক্ষমাণ কাজ</h2>
+{% if attention %}
+<div class="attention-list">
+  {% for item in attention %}
+  <div class="attention-item">
+    {% if item.proof_url %}
+    <a href="{{ item.detail_url }}"><img class="proof-thumb" src="{{ item.proof_url }}" alt="Payment screenshot"></a>
+    {% endif %}
+    <div class="attention-body">
+      <div class="attention-kind">{{ item.kind }}</div>
+      <div class="attention-title"><a href="{{ item.detail_url }}">{{ item.title }}</a></div>
+      <div class="attention-sub">{{ item.subtitle }}</div>
+      <div class="attention-amount">{{ item.amount }}</div>
+    </div>
+    <span class="row-actions">
+      <form method="post" action="{{ item.approve_url }}"><input type="hidden" name="next" value="/"><button type="submit" class="btn-approve">Approve</button></form>
+      <form method="post" action="{{ item.reject_url }}"><input type="hidden" name="next" value="/"><button type="submit" class="btn-reject">Reject</button></form>
+    </span>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">✅ Nothing pending — all caught up! / কোনো অপেক্ষমাণ কাজ নেই।</p>
+{% endif %}
 
 <div class="charts">
   {# Bar chart of the most recent orders' totals (inline SVG, no JS lib). #}
@@ -42,7 +81,7 @@
       {% for o in recent %}
       {% set x = 52 + loop.index0 * 62 %}
       {% set h = (o.total_amount|float / ns.max_total * 130) if ns.max_total else 0 %}
-      <rect x="{{ x }}" y="{{ 165 - h }}" width="44" height="{{ h }}" rx="4" fill="#22c55e" />
+      <rect x="{{ x }}" y="{{ 165 - h }}" width="44" height="{{ h }}" rx="4" style="fill: var(--accent)" />
       <text class="bar-value" x="{{ x + 22 }}" y="{{ (165 - h - 6) if h > 12 else 152 }}" text-anchor="middle">{{ o.total_amount }} ৳</text>
       <text class="bar-label" x="{{ x + 22 }}" y="182" text-anchor="middle">{{ o.order_number[-4:] }}</text>
       {% endfor %}
@@ -76,7 +115,7 @@
 <h2>Recent orders · সাম্প্রতিক অর্ডার</h2>
 <div class="table-wrap">
 <table id="pp-table">
-  <thead><tr><th>Order</th><th>Kind</th><th>Status</th><th>Total</th></tr></thead>
+  <thead><tr><th>Order</th><th>Kind</th><th>Status</th><th>Total</th><th>Actions</th></tr></thead>
   <tbody>
   {% for o in recent %}
   <tr>
@@ -84,9 +123,10 @@
     <td>{{ o.kind }}</td>
     <td><span class="badge badge-{{ o.status }}">{{ o.status }}</span></td>
     <td>{{ o.total_amount }} BDT</td>
+    <td>{% if o.status in ("pending", "under_review") %}<span class="row-actions"><form method="post" action="/orders/{{ o.id }}/approve"><input type="hidden" name="next" value="/"><button type="submit" class="btn-approve">Approve</button></form><form method="post" action="/orders/{{ o.id }}/reject"><input type="hidden" name="next" value="/"><button type="submit" class="btn-reject">Reject</button></form></span>{% else %}—{% endif %}</td>
   </tr>
   {% else %}
-  <tr><td colspan="4">No orders yet.</td></tr>
+  <tr><td colspan="5">No orders yet.</td></tr>
   {% endfor %}
   </tbody>
 </table>

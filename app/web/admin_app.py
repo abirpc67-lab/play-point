@@ -7,9 +7,11 @@ hard-coded or invented.
 """
 from __future__ import annotations
 
+import logging
 import shutil
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote_plus
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
@@ -52,9 +54,11 @@ from app.services import proofs as proofs_svc
 from app.services import reports as reports_svc
 from app.services import users as users_svc
 from app.services import wallet as wallet_svc
-from app.utils import mask_account, money_str
+from app.utils import mask_account, money_str, utcnow
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+logger = logging.getLogger(__name__)
 
 MODULES = [
     ("Overview", "/", "🏠"),
@@ -94,9 +98,68 @@ def _table(title: str, columns: list[tuple[str, str]], rows: list[dict]) -> dict
     return {"title": title, "columns": columns, "rows": rows}
 
 
-def create_admin_app(session_factory, settings: Settings) -> FastAPI:
+def _safe_next(next_url: str) -> str:
+    """Return an internal dashboard path to redirect back to after a
+    list-page action, or "" when the value is missing/unsafe.
+
+    List forms post a hidden ``next`` field (the list they sit on) so the
+    admin stays on the list after approving/rejecting instead of being
+    dropped on the detail page. Only same-site paths are accepted.
+    """
+    if next_url and next_url.startswith("/") and not next_url.startswith("//"):
+        return next_url
+    return ""
+
+
+def _with_param(url: str, key: str, value: str) -> str:
+    """Append ?key=value (or &key=value) to a dashboard URL."""
+    sep = "&" if "?" in url else "?"
+    return f"{url}{sep}{key}={quote_plus(value)}"
+
+
+def _list_action_buttons(approve_url: str | None, reject_url: str | None, list_url: str) -> dict:
+    """Row fields for the list-page Approve/Reject buttons.
+
+    Callers pass the URLs only for pending items; otherwise None and the
+    template shows "—". ``actions`` is the display column; the template
+    renders the two POST forms from the URL fields.
+    """
+    return {
+        "actions": "",
+        "approve_url": approve_url,
+        "reject_url": reject_url,
+        "list_url": list_url,
+    }
+
+
+def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
+    """Build the dashboard app.
+
+    ``bot`` is the aiogram Bot running in the same process (main.py passes
+    it in). Web approve/reject decisions notify the user on Telegram,
+    exactly like the /admin panel does. ``bot=None`` (tests, web-only mode)
+    simply skips notifications.
+    """
     app = FastAPI(title="PLAY POINT — Admin Dashboard", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+
+    async def _notify_user(user_id: int, text: str) -> None:
+        """Best-effort Telegram DM to a user about an admin decision.
+
+        Parity with /admin: users hear about approvals/rejections. Never
+        raises — a failed send must not break the admin action.
+        """
+        if bot is None:
+            return
+        try:
+            async with session_factory() as session:
+                user = await session.get(User, user_id)
+                if user is None:
+                    return
+                telegram_id = user.telegram_id
+            await bot.send_message(telegram_id, text)
+        except Exception:
+            logger.warning("web notify failed for user %s", user_id, exc_info=True)
 
     @app.middleware("http")
     async def auth_middleware(request: Request, call_next):
@@ -126,6 +189,10 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
         return tid
 
     def render(request: Request, template: str, status_code: int = 200, **ctx):
+        # Success/error banners from list-action redirects (?msg= / ?error=).
+        # An explicitly passed value always wins over the query param.
+        ctx.setdefault("msg", request.query_params.get("msg", ""))
+        ctx.setdefault("error", request.query_params.get("error", ""))
         ctx.setdefault("modules", MODULES)
         ctx.setdefault("admin_tid", request.session.get("admin_tid"))
         return TEMPLATES.TemplateResponse(request, template, ctx, status_code=status_code)
@@ -175,6 +242,69 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
         async with session_factory() as session:
             stats = await admin_svc.admin_stats(session)
             recent = await orders_svc.search_orders(session, limit=8)
+            now = utcnow()
+            daily = await reports_svc.daily_report(session, now)
+            monthly = await reports_svc.monthly_report(session, now.year, now.month)
+            # Pending attention: every pending order / deposit / withdrawal /
+            # cancellation in one place, each with one-tap Approve/Reject.
+            attention = []
+            pending_orders = (await session.execute(
+                select(Order).where(Order.status.in_(["pending", "under_review"]))
+                .order_by(Order.id.desc()).limit(10)
+            )).scalars().all()
+            for o in pending_orders:
+                attention.append({
+                    "kind": "Order", "title": o.order_number,
+                    "subtitle": f"{o.kind} • {money_str(o.total_amount)} BDT",
+                    "amount": f"{money_str(o.total_amount)} BDT",
+                    "detail_url": f"/orders/{o.id}",
+                    "proof_url": f"/proofs/{o.payment_proof_path}" if o.payment_proof_path else None,
+                    "approve_url": f"/orders/{o.id}/approve",
+                    "reject_url": f"/orders/{o.id}/reject",
+                })
+            pending_deps = (await session.execute(
+                select(DepositRequest).where(DepositRequest.status == "pending")
+                .order_by(DepositRequest.id.desc()).limit(10)
+            )).scalars().all()
+            for d in pending_deps:
+                attention.append({
+                    "kind": "Deposit", "title": f"Deposit #{d.id}",
+                    "subtitle": f"ref {d.payment_reference or '—'}",
+                    "amount": f"{money_str(d.amount)} BDT",
+                    "detail_url": f"/deposits/{d.id}",
+                    "proof_url": f"/proofs/{d.payment_proof_path}" if d.payment_proof_path else None,
+                    "approve_url": f"/deposits/{d.id}/approve",
+                    "reject_url": f"/deposits/{d.id}/reject",
+                })
+            pending_wds = (await session.execute(
+                select(WithdrawalRequest).where(WithdrawalRequest.status == "pending")
+                .order_by(WithdrawalRequest.id.desc()).limit(10)
+            )).scalars().all()
+            for w in pending_wds:
+                attention.append({
+                    "kind": "Withdrawal", "title": f"Withdrawal #{w.id}",
+                    "subtitle": mask_account(w.account_number),
+                    "amount": f"{money_str(w.amount)} BDT",
+                    "detail_url": f"/withdrawals/{w.id}",
+                    "proof_url": None,
+                    "approve_url": f"/withdrawals/{w.id}/approve",
+                    "reject_url": f"/withdrawals/{w.id}/reject",
+                })
+            pending_reqs = (await session.execute(
+                select(CancellationRequest).where(CancellationRequest.status == "pending")
+                .order_by(CancellationRequest.id.desc()).limit(10)
+            )).scalars().all()
+            for r in pending_reqs:
+                order = await session.get(Order, r.order_id)
+                attention.append({
+                    "kind": "Cancellation", "title": f"Cancellation #{r.id}",
+                    "subtitle": f"Order {order.order_number if order else f'#{r.order_id}'} • {(r.reason or '')[:40]}",
+                    "amount": "—",
+                    "detail_url": f"/cancellations/{r.id}",
+                    "proof_url": f"/proofs/{order.payment_proof_path}" if order and order.payment_proof_path else None,
+                    "approve_url": f"/cancellations/{r.id}/approve",
+                    "reject_url": f"/cancellations/{r.id}/reject",
+                })
         cards = [
             ("Total Users", stats["users"]),
             ("Active Users", stats["active_users"]),
@@ -189,7 +319,14 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
             ("Total Debits (BDT)", stats["total_debits"]),
             ("Orders Today", stats["daily_orders"]),
         ]
-        return render(request, "dashboard.html", title="Overview", cards=cards, recent=recent)
+        revenue = {
+            "today_orders": daily["orders"],
+            "today_revenue": daily["completed_volume_bdt"],
+            "month_orders": monthly["orders"],
+            "month_revenue": monthly["completed_volume_bdt"],
+        }
+        return render(request, "dashboard.html", title="Overview", cards=cards, recent=recent,
+                      attention=attention, revenue=revenue)
 
     # ---------------------------------------------------------------- users
     @app.get("/users", response_class=HTMLResponse)
@@ -289,15 +426,23 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
                        ("proof", "Proof"), ("created", "Created"), ("view", "View")],
             _order_rows(orders)), search="", error=error, status_code=status_code)
 
-    def _order_rows(orders):
-        return [{
-            "order_number": o.order_number, "kind": o.kind,
-            "category": o.category or "—", "quantity": str(o.quantity),
-            "total": money_str(o.total_amount), "status": o.status,
-            "proof": "📷 yes" if o.payment_proof_path else "—",
-            "created": _fmt(o.created_at), "url": f"/orders/{o.id}",
-            "view": "View",
-        } for o in orders]
+    def _order_rows(orders, list_url: str = "/orders"):
+        rows = []
+        for o in orders:
+            pending = o.status in ("pending", "under_review")
+            rows.append({
+                "order_number": o.order_number, "kind": o.kind,
+                "category": o.category or "—", "quantity": str(o.quantity),
+                "total": money_str(o.total_amount), "status": o.status,
+                "proof": "📷 yes" if o.payment_proof_path else "—",
+                "created": _fmt(o.created_at), "url": f"/orders/{o.id}",
+                "view": "View",
+                **_list_action_buttons(
+                    f"/orders/{o.id}/approve" if pending else None,
+                    f"/orders/{o.id}/reject" if pending else None,
+                    list_url),
+            })
+        return rows
 
     @app.get("/orders", response_class=HTMLResponse)
     async def orders_page(request: Request, q: str = "", status: str = "", kind: str = ""):
@@ -309,7 +454,8 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
         return render(request, "table.html", **_table(
             "Orders", [("order_number", "Order"), ("kind", "Kind"), ("category", "Category"),
                        ("quantity", "Qty"), ("total", "Total BDT"), ("status", "Status"),
-                       ("proof", "Proof"), ("created", "Created"), ("view", "View")], _order_rows(orders)), search=q)
+                       ("proof", "Proof"), ("created", "Created"), ("view", "View"),
+                       ("actions", "Actions")], _order_rows(orders, "/orders")), search=q)
 
     @app.get("/orders/buy", response_class=HTMLResponse)
     async def buy_orders_page(request: Request):
@@ -319,8 +465,9 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
         return render(request, "table.html", **_table(
             "Buy Orders", [("order_number", "Order"), ("quantity", "Qty"),
                            ("total", "Total BDT"), ("status", "Status"),
-                           ("proof", "Proof"), ("created", "Created"), ("view", "View")],
-            _order_rows(orders)))
+                           ("proof", "Proof"), ("created", "Created"), ("view", "View"),
+                           ("actions", "Actions")],
+            _order_rows(orders, "/orders/buy")))
 
     @app.get("/orders/sell", response_class=HTMLResponse)
     async def sell_orders_page(request: Request):
@@ -330,7 +477,8 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
         return render(request, "table.html", **_table(
             "Sell Orders", [("order_number", "Order"), ("category", "Category"),
                             ("quantity", "Qty"), ("total", "Payout BDT"), ("status", "Status"),
-                            ("proof", "Proof"), ("created", "Created"), ("view", "View")], _order_rows(orders)))
+                            ("proof", "Proof"), ("created", "Created"), ("view", "View"),
+                            ("actions", "Actions")], _order_rows(orders, "/orders/sell")))
 
     @app.get("/orders/quick-sell", response_class=HTMLResponse)
     async def quick_sell_orders_page(request: Request):
@@ -340,7 +488,8 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
         return render(request, "table.html", **_table(
             "Quick Sell Orders", [("order_number", "Order"), ("category", "Category"),
                                   ("quantity", "Qty"), ("total", "Payout BDT"), ("status", "Status"),
-                                  ("proof", "Proof"), ("created", "Created"), ("view", "View")], _order_rows(orders)))
+                                  ("proof", "Proof"), ("created", "Created"), ("view", "View"),
+                                  ("actions", "Actions")], _order_rows(orders, "/orders/quick-sell")))
 
     @app.get("/orders/{order_id}", response_class=HTMLResponse)
     async def order_detail(request: Request, order_id: str, error: str | None = None):
@@ -382,38 +531,66 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
                                           "created": _fmt(h.created_at)} for h in history]))
 
     @app.post("/orders/{order_id}/approve")
-    async def order_approve(request: Request, order_id: str):
+    async def order_approve(request: Request, order_id: str, next: str = Form("")):
         tid = await require_perm(request, "orders.approve")
+        back = _safe_next(next)
         async with session_factory() as session:
             order = await _resolve_order(session, order_id)
             if order is None:
+                if back:
+                    return RedirectResponse(
+                        _with_param(back, "error", f"Order not found: {order_id}"), status_code=303)
                 return await _orders_list_response(
                     request, error=f"Order not found: {order_id}", status_code=404)
             order_id_int = order.id
+            order_number = order.order_number
         try:
             async with session_factory() as session:
                 order = await orders_svc.set_order_status(session, order_id_int, "approved", tid, note="Approved via web dashboard")
                 await admin_svc.audit(session, tid, "order.approve", f"order={order.order_number}")
         except (ValueError, AlreadyProcessedError) as exc:
+            if back:
+                return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await order_detail(request, order_id, error=str(exc))
-        return RedirectResponse(f"/orders/{order_id_int}", status_code=303)
+        await _notify_user(order.user_id, f"✅ Your order {order_number} was approved!")
+        if back:
+            return RedirectResponse(
+                _with_param(back, "msg", f"Order {order_number} approved"), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/orders/{order_id_int}", "msg", f"Order {order_number} approved"),
+            status_code=303)
 
     @app.post("/orders/{order_id}/reject")
-    async def order_reject(request: Request, order_id: str):
+    async def order_reject(request: Request, order_id: str, next: str = Form("")):
         tid = await require_perm(request, "orders.approve")
+        back = _safe_next(next)
         async with session_factory() as session:
             order = await _resolve_order(session, order_id)
             if order is None:
+                if back:
+                    return RedirectResponse(
+                        _with_param(back, "error", f"Order not found: {order_id}"), status_code=303)
                 return await _orders_list_response(
                     request, error=f"Order not found: {order_id}", status_code=404)
             order_id_int = order.id
+            order_number = order.order_number
         try:
             async with session_factory() as session:
                 order = await orders_svc.set_order_status(session, order_id_int, "rejected", tid, note="Rejected via web dashboard")
                 await admin_svc.audit(session, tid, "order.reject", f"order={order.order_number}")
         except (ValueError, AlreadyProcessedError) as exc:
+            if back:
+                return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await order_detail(request, order_id, error=str(exc))
-        return RedirectResponse(f"/orders/{order_id_int}", status_code=303)
+        await _notify_user(
+            order.user_id,
+            f"❌ Your order {order_number} was rejected. Contact support for details.")
+        if back:
+            return RedirectResponse(
+                _with_param(back, "msg", f"Order {order_number} rejected"), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/orders/{order_id_int}", "msg", f"Order {order_number} rejected"),
+            status_code=303)
 
     # ---------------------------------------------------------------- wallet
     @app.get("/wallet", response_class=HTMLResponse)
@@ -447,11 +624,16 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
                 "reference": r.payment_reference or "—", "status": r.status,
                 "proof": "📷 yes" if r.payment_proof_path else "—",
                 "created": _fmt(r.created_at), "url": f"/deposits/{r.id}",
+                **_list_action_buttons(
+                    f"/deposits/{r.id}/approve" if r.status == "pending" else None,
+                    f"/deposits/{r.id}/reject" if r.status == "pending" else None,
+                    "/deposits"),
             } for r in rows_db]
         return render(request, "table.html", **_table(
             "Deposit Requests", [("id", "ID"), ("user_id", "User ID"), ("amount", "Amount BDT"),
                                  ("reference", "Reference"), ("status", "Status"),
-                                 ("proof", "Proof"), ("created", "Created")], rows))
+                                 ("proof", "Proof"), ("created", "Created"),
+                                 ("actions", "Actions")], rows))
 
     @app.get("/deposits/{dep_id}", response_class=HTMLResponse)
     async def deposit_detail(request: Request, dep_id: int, error: str | None = None):
@@ -474,24 +656,42 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
                       proof_image=f"/proofs/{dep.payment_proof_path}" if dep.payment_proof_path else None)
 
     @app.post("/deposits/{dep_id}/approve")
-    async def deposit_approve(request: Request, dep_id: int):
+    async def deposit_approve(request: Request, dep_id: int, next: str = Form("")):
         tid = await require_perm(request, "finance.approve")
+        back = _safe_next(next)
         try:
             async with session_factory() as session:
-                await wallet_svc.approve_deposit(session, dep_id, tid)
+                dep, _entry = await wallet_svc.approve_deposit(session, dep_id, tid)
         except (ValueError, AlreadyProcessedError) as exc:
+            if back:
+                return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await deposit_detail(request, dep_id, error=str(exc))
-        return RedirectResponse(f"/deposits/{dep_id}", status_code=303)
+        await _notify_user(
+            dep.user_id,
+            f"✅ Your deposit of {money_str(dep.amount)} BDT was approved and credited!")
+        if back:
+            return RedirectResponse(_with_param(back, "msg", f"Deposit #{dep_id} approved"), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/deposits/{dep_id}", "msg", f"Deposit #{dep_id} approved"),
+            status_code=303)
 
     @app.post("/deposits/{dep_id}/reject")
-    async def deposit_reject(request: Request, dep_id: int):
+    async def deposit_reject(request: Request, dep_id: int, next: str = Form("")):
         tid = await require_perm(request, "finance.approve")
+        back = _safe_next(next)
         try:
             async with session_factory() as session:
-                await wallet_svc.reject_deposit(session, dep_id, tid)
+                dep = await wallet_svc.reject_deposit(session, dep_id, tid)
         except (ValueError, AlreadyProcessedError) as exc:
+            if back:
+                return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await deposit_detail(request, dep_id, error=str(exc))
-        return RedirectResponse(f"/deposits/{dep_id}", status_code=303)
+        await _notify_user(dep.user_id, "❌ Your deposit request was rejected.")
+        if back:
+            return RedirectResponse(_with_param(back, "msg", f"Deposit #{dep_id} rejected"), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/deposits/{dep_id}", "msg", f"Deposit #{dep_id} rejected"),
+            status_code=303)
 
     @app.get("/withdrawals", response_class=HTMLResponse)
     async def withdrawals_page(request: Request, status: str = ""):
@@ -505,10 +705,15 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
                 "id": r.id, "user_id": r.user_id, "amount": money_str(r.amount),
                 "account": mask_account(r.account_number), "status": r.status,
                 "created": _fmt(r.created_at), "url": f"/withdrawals/{r.id}",
+                **_list_action_buttons(
+                    f"/withdrawals/{r.id}/approve" if r.status == "pending" else None,
+                    f"/withdrawals/{r.id}/reject" if r.status == "pending" else None,
+                    "/withdrawals"),
             } for r in rows_db]
         return render(request, "table.html", **_table(
             "Withdrawal Requests", [("id", "ID"), ("user_id", "User ID"), ("amount", "Amount BDT"),
-                                    ("account", "Account"), ("status", "Status"), ("created", "Created")], rows))
+                                    ("account", "Account"), ("status", "Status"), ("created", "Created"),
+                                    ("actions", "Actions")], rows))
 
     @app.get("/withdrawals/{wd_id}", response_class=HTMLResponse)
     async def withdrawal_detail(request: Request, wd_id: int, error: str | None = None):
@@ -529,24 +734,41 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
                       error=error)
 
     @app.post("/withdrawals/{wd_id}/approve")
-    async def withdrawal_approve(request: Request, wd_id: int):
+    async def withdrawal_approve(request: Request, wd_id: int, next: str = Form("")):
         tid = await require_perm(request, "finance.approve")
+        back = _safe_next(next)
         try:
             async with session_factory() as session:
-                await wallet_svc.approve_withdrawal(session, wd_id, tid)
+                wd, _entry = await wallet_svc.approve_withdrawal(session, wd_id, tid)
         except (ValueError, AlreadyProcessedError) as exc:
+            if back:
+                return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await withdrawal_detail(request, wd_id, error=str(exc))
-        return RedirectResponse(f"/withdrawals/{wd_id}", status_code=303)
+        await _notify_user(
+            wd.user_id, f"✅ Your withdrawal of {money_str(wd.amount)} BDT was approved!")
+        if back:
+            return RedirectResponse(_with_param(back, "msg", f"Withdrawal #{wd_id} approved"), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/withdrawals/{wd_id}", "msg", f"Withdrawal #{wd_id} approved"),
+            status_code=303)
 
     @app.post("/withdrawals/{wd_id}/reject")
-    async def withdrawal_reject(request: Request, wd_id: int):
+    async def withdrawal_reject(request: Request, wd_id: int, next: str = Form("")):
         tid = await require_perm(request, "finance.approve")
+        back = _safe_next(next)
         try:
             async with session_factory() as session:
-                await wallet_svc.reject_withdrawal(session, wd_id, tid)
+                wd = await wallet_svc.reject_withdrawal(session, wd_id, tid)
         except (ValueError, AlreadyProcessedError) as exc:
+            if back:
+                return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await withdrawal_detail(request, wd_id, error=str(exc))
-        return RedirectResponse(f"/withdrawals/{wd_id}", status_code=303)
+        await _notify_user(wd.user_id, "❌ Your withdrawal request was rejected.")
+        if back:
+            return RedirectResponse(_with_param(back, "msg", f"Withdrawal #{wd_id} rejected"), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/withdrawals/{wd_id}", "msg", f"Withdrawal #{wd_id} rejected"),
+            status_code=303)
 
     # ---------------------------------------------------------------- payment methods / products / pricing
     @app.get("/payment-methods", response_class=HTMLResponse)
@@ -722,10 +944,15 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
                     "id": r.id, "order": order.order_number if order else f"#{r.order_id}",
                     "reason": (r.reason or "")[:60], "status": r.status,
                     "created": _fmt(r.created_at), "url": f"/cancellations/{r.id}",
+                    **_list_action_buttons(
+                        f"/cancellations/{r.id}/approve" if r.status == "pending" else None,
+                        f"/cancellations/{r.id}/reject" if r.status == "pending" else None,
+                        "/cancellations"),
                 })
         return render(request, "table.html", **_table(
             "Cancellation Requests", [("id", "ID"), ("order", "Order"), ("reason", "Reason"),
-                                      ("status", "Status"), ("created", "Created")], rows))
+                                      ("status", "Status"), ("created", "Created"),
+                                      ("actions", "Actions")], rows))
 
     @app.get("/cancellations/{req_id}", response_class=HTMLResponse)
     async def cancellation_detail(request: Request, req_id: int, error: str | None = None):
@@ -744,24 +971,42 @@ def create_admin_app(session_factory, settings: Settings) -> FastAPI:
                       error=error)
 
     @app.post("/cancellations/{req_id}/approve")
-    async def cancellation_approve(request: Request, req_id: int):
+    async def cancellation_approve(request: Request, req_id: int, next: str = Form("")):
         tid = await require_perm(request, "orders.approve")
+        back = _safe_next(next)
         try:
             async with session_factory() as session:
-                await orders_svc.review_cancellation(session, req_id, tid, approve=True)
+                req = await orders_svc.review_cancellation(session, req_id, tid, approve=True)
         except (ValueError, AlreadyProcessedError) as exc:
+            if back:
+                return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await cancellation_detail(request, req_id, error=str(exc))
-        return RedirectResponse(f"/cancellations/{req_id}", status_code=303)
+        await _notify_user(
+            req.user_id, "✅ Your cancellation request was approved — the order has been cancelled.")
+        if back:
+            return RedirectResponse(_with_param(back, "msg", f"Cancellation #{req_id} approved"), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/cancellations/{req_id}", "msg", f"Cancellation #{req_id} approved"),
+            status_code=303)
 
     @app.post("/cancellations/{req_id}/reject")
-    async def cancellation_reject(request: Request, req_id: int):
+    async def cancellation_reject(request: Request, req_id: int, next: str = Form("")):
         tid = await require_perm(request, "orders.approve")
+        back = _safe_next(next)
         try:
             async with session_factory() as session:
-                await orders_svc.review_cancellation(session, req_id, tid, approve=False)
+                req = await orders_svc.review_cancellation(session, req_id, tid, approve=False)
         except (ValueError, AlreadyProcessedError) as exc:
+            if back:
+                return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await cancellation_detail(request, req_id, error=str(exc))
-        return RedirectResponse(f"/cancellations/{req_id}", status_code=303)
+        await _notify_user(
+            req.user_id, "❌ Your cancellation request was rejected — the order stays active.")
+        if back:
+            return RedirectResponse(_with_param(back, "msg", f"Cancellation #{req_id} rejected"), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/cancellations/{req_id}", "msg", f"Cancellation #{req_id} rejected"),
+            status_code=303)
 
     # ---------------------------------------------------------------- announcements / support
     @app.get("/announcements", response_class=HTMLResponse)
