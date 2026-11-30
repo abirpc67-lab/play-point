@@ -147,10 +147,10 @@ async def _create_sell(
     if await _duplicate_pending(session, user.id, kind, category, quantity):
         raise DuplicateOrderError("you already have a pending sell order like this")
 
-    # Point Sell packages and Star packages: sell_rate is the TOTAL
-    # package price (e.g. 600 Points = 850 BDT; 150 Stars = 165 BDT),
-    # not a per-unit rate.
-    if product.kind in ("point_sell", "star"):
+    # Point Sell packages, Star packages and Coupons: sell_rate is the
+    # TOTAL package price (e.g. 600 Points = 850 BDT; 150 Stars = 165
+    # BDT; $1 Coupon = 45 BDT), not a per-unit rate.
+    if product.kind in ("point_sell", "star", "coupon"):
         payout = price.sell_rate.quantize(Decimal("0.0001"))
     else:
         payout = (quantity * price.sell_rate).quantize(Decimal("0.0001"))

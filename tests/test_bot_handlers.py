@@ -426,7 +426,11 @@ async def test_verify_join_check_failure_alerts(monkeypatch, session, session_fa
 async def make_coupon(session, name="$1 Coupon", sell_rate=None):
     from app.services import products as products_svc  # noqa: PLC0415
     product = await products_svc.create_product(session, name, "coupon")
-    await products_svc.set_price(session, product.id, sell_rate=sell_rate)
+    # Coupons are fixed one-tap items (owner fix 30 Nov 20:36): min == max
+    # == 1, so tapping one goes straight to the confirm estimate.
+    await products_svc.set_price(
+        session, product.id, sell_rate=sell_rate, min_qty="1", max_qty="1",
+    )
     return product
 
 
@@ -459,8 +463,11 @@ async def test_coupon_tap_without_price_shows_not_configured(session, session_fa
     assert "Not configured yet" in text
 
 
-async def test_coupon_tap_with_price_asks_quantity(session, session_factory, fake_state):
+async def test_coupon_tap_goes_straight_to_confirm(session, session_factory, fake_state):
+    # Coupons are fixed items (owner fix 30 Nov 20:36): tap -> straight to
+    # the confirm estimate, no quantity prompt. $1 Coupon = 85.00 BDT total.
     from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    from tests.conftest import make_user  # noqa: PLC0415
     product = await make_coupon(session, "$1 Coupon", sell_rate="85.00")
     cb = FakeCallback(f"sell:prod:{product.id}", user_id=622)
     await sell_h.cb_sell_product(
@@ -468,8 +475,21 @@ async def test_coupon_tap_with_price_asks_quantity(session, session_factory, fak
     )
     text = cb.message.edited[0][0]
     assert "$1 Coupon" in text
-    assert "quantity" in text.lower()
+    assert "Estimated payout: 85.00 BDT" in text
+    assert "quantity" not in text.lower()
+    assert "per unit" not in text.lower()
     assert fake_state.data["category"] == "coupon"
+    from decimal import Decimal  # noqa: PLC0415
+    assert Decimal(fake_state.data["quantity"]) == Decimal("1")
+    assert fake_state.state is None  # never entered the quantity state
+    user = await make_user(session, telegram_id=622)
+    cb2 = FakeCallback("sell:confirm", user_id=622)
+    await sell_h.cb_sell_confirm(
+        cb2, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    confirm_text = cb2.message.edited[0][0]
+    assert "Sell order created" in confirm_text
+    assert "Payout: 85.00 BDT" in confirm_text
 
 
 async def test_playpass_menu_no_products_shows_not_configured(session_factory, fake_state):
