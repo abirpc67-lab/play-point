@@ -19,10 +19,10 @@ def language_keyboard() -> InlineKeyboardMarkup:
 
 
 def dashboard_keyboard(lang: str) -> InlineKeyboardMarkup:
-    # Main menu kept minimal per the owner's order (30 Nov 12:44):
-    # only Buy, Sell and Wallet. Everything else was removed.
+    # Main menu kept minimal per the owner's order (30 Nov 12:44, 12:47):
+    # only Sell and Wallet. Buy was removed 12:47 — customers sell
+    # Play Points and withdraw; nobody buys/deposits.
     buttons = [
-        ("menu_buy", "menu:buy"),
         ("menu_sell", "menu:sell"),
         ("menu_wallet", "menu:wallet"),
     ]
