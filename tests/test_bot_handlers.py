@@ -701,6 +701,87 @@ async def test_quantity_prompt_shows_clean_numbers(session, session_factory, fak
     assert "1.0000" not in text
 
 
+async def test_new_sell_order_dms_admin_with_amount_status_and_id(session, session_factory, fake_state):
+    # Every new order DMs the admin: order ID + seller + product + quantity
+    # + payout + status, with Approve/Reject buttons in the DM itself.
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    from tests.conftest import make_user  # noqa: PLC0415
+    product = await products_svc.create_product(session, "1200 Points", "point_sell")
+    await products_svc.set_price(
+        session, product.id, sell_rate="1750.00", min_qty="1200", max_qty="1200",
+    )
+
+    class FakeBotSend:
+        def __init__(self):
+            self.sent: list = []
+
+        async def send_message(self, chat_id, text, reply_markup=None):
+            self.sent.append((chat_id, text, reply_markup))
+
+    user = await make_user(session, telegram_id=658, username="seller1")
+    fake_state.data = {
+        "category": "point_sell", "quantity": "1200",
+        "product_id": str(product.id),
+    }
+    cb = FakeCallback("sell:confirm", user_id=658, bot=FakeBotSend())
+    await sell_h.cb_sell_confirm(
+        cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    confirm_text = cb.message.edited[0][0]
+    assert "Sell order created" in confirm_text
+    assert cb.bot.sent, "admin was not DM'd about the new order"
+    chat_id, dm_text, markup = cb.bot.sent[0]
+    assert "New sell order" in dm_text
+    assert "PP-" in dm_text  # order ID
+    assert "seller1" in dm_text
+    assert "1200 Points" in dm_text
+    assert "1,750.00 BDT" in dm_text  # payout
+    assert "Status: Pending" in dm_text
+    buttons = [b for row in markup.inline_keyboard for b in row]
+    assert any(b.callback_data.startswith("admin:ord:approve:") for b in buttons)
+    assert any(b.callback_data.startswith("admin:ord:reject:") for b in buttons)
+
+
+async def test_new_buy_order_dms_admin_with_amount_status_and_id(session, session_factory, fake_state):
+    from app.bot.handlers import buy as buy_h  # noqa: PLC0415
+    from app.services import payments as payments_svc  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    from tests.conftest import make_user  # noqa: PLC0415
+    product = await products_svc.create_product(session, "Test Pack", "buy")
+    await products_svc.set_price(session, product.id, buy_price="500.00")
+    method = await payments_svc.create_payment_method(
+        session, "bKash", account_name="Nayeem Ahamed Abir",
+        account_number="01326630510",
+    )
+
+    class FakeBotSend:
+        def __init__(self):
+            self.sent: list = []
+
+        async def send_message(self, chat_id, text, reply_markup=None):
+            self.sent.append((chat_id, text, reply_markup))
+
+    user = await make_user(session, telegram_id=659, username="buyer1")
+    fake_state.data = {
+        "product_id": str(product.id), "quantity": "2",
+        "method_id": str(method.id), "reference": "TRX123",
+    }
+    cb = FakeCallback("buy:confirm", user_id=659, bot=FakeBotSend())
+    await buy_h.cb_buy_confirm(
+        cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    assert cb.bot.sent, "admin was not DM'd about the new order"
+    chat_id, dm_text, markup = cb.bot.sent[0]
+    assert "New buy order" in dm_text
+    assert "PP-" in dm_text
+    assert "buyer1" in dm_text
+    assert "1,000.00 BDT" in dm_text  # total = 2 x 500
+    assert "Status: Pending" in dm_text
+    buttons = [b for row in markup.inline_keyboard for b in row]
+    assert any(b.callback_data.startswith("admin:ord:approve:") for b in buttons)
+
+
 async def test_stale_sell_confirm_after_restart_replies_gracefully(session, session_factory, fake_state):
     # Buttons on old messages outlive the in-memory FSM state: after a bot
     # restart the state is empty, so Confirm must not crash with KeyError

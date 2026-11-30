@@ -1,11 +1,22 @@
 """PLAY POINT — shared handler helpers."""
 from __future__ import annotations
 
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from app.bot.keyboards import dashboard_keyboard
+from app.config import get_settings
 from app.i18n import t
 from app.services import wallet as wallet_svc
+
+
+async def notify_admins(bot, text: str, reply_markup: InlineKeyboardMarkup | None = None) -> None:
+    """DM every admin. A notification failure is swallowed — it must never
+    break the order that triggered it."""
+    for admin_id in get_settings().admin_ids:
+        try:
+            await bot.send_message(admin_id, text, reply_markup=reply_markup)
+        except Exception:
+            pass
 
 
 def _is_callback(target) -> bool:

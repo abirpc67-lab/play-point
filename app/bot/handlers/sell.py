@@ -14,15 +14,15 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from sqlalchemy import select
 
-from app.bot.handlers.common import answer_or_edit
+from app.bot.handlers.common import answer_or_edit, notify_admins
 from app.bot.keyboards import (
+    admin_order_keyboard,
     back_home_keyboard,
     confirm_cancel_keyboard,
     home_keyboard,
     sell_category_keyboard,
     sell_country_keyboard,
 )
-from app.config import get_settings
 from app.i18n import t
 from app.models import Product, SupportTicket
 from app.security import ValidationError
@@ -255,11 +255,7 @@ async def sell_custom_amount(
         f"🆔 {db_user.telegram_id}\n"
         f"🔢 Amount: {quantity} points"
     )
-    for admin_id in get_settings().admin_ids:
-        try:
-            await message.bot.send_message(admin_id, admin_text)
-        except Exception:
-            pass
+    await notify_admins(message.bot, admin_text)
     await state.clear()
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
@@ -285,6 +281,7 @@ async def cb_sell_confirm(
         await answer_or_edit(callback, t("session_expired", lang), home_keyboard(lang))
         return
     kind = data.get("kind", "sell")
+    product_name = data.get("category", "—")
     try:
         async with session_factory() as session:
             if kind == "quick_sell":
@@ -297,6 +294,9 @@ async def cb_sell_confirm(
                     session, db_user, data["category"], Decimal(data["quantity"]),
                     product_id=int(data["product_id"]),
                 )
+            product = await session.get(Product, int(data["product_id"]))
+            if product is not None:
+                product_name = product.name
     except (ValidationError, orders_svc.DuplicateOrderError) as exc:
         await state.clear()
         await answer_or_edit(callback, f"❌ {exc}", home_keyboard(lang))
@@ -306,4 +306,19 @@ async def cb_sell_confirm(
         callback,
         t("sell_order_created", lang, order_id=order.order_number, amount=money_str(order.payout_amount or 0)),
         home_keyboard(lang),
+    )
+    # The admin gets a DM for every new order — order ID, seller, product,
+    # quantity, payout and status, with Approve/Reject right in the DM.
+    name = db_user.first_name or db_user.username or "-"
+    admin_text = (
+        "🛒 New sell order!\n"
+        f"🆔 Order ID: {order.order_number}\n"
+        f"👤 Seller: {name} (@{db_user.username or '-'})\n"
+        f"📦 Product: {product_name}\n"
+        f"🔢 Quantity: {qty_str(data['quantity'])}\n"
+        f"💰 Payout: {money_str(order.payout_amount or 0)} BDT\n"
+        "📌 Status: Pending"
+    )
+    await notify_admins(
+        callback.bot, admin_text, reply_markup=admin_order_keyboard(order.id),
     )

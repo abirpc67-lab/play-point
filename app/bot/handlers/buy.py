@@ -13,8 +13,9 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from app.bot.handlers.common import answer_or_edit
+from app.bot.handlers.common import answer_or_edit, notify_admins
 from app.bot.keyboards import (
+    admin_order_keyboard,
     back_home_keyboard,
     buy_category_keyboard,
     confirm_cancel_keyboard,
@@ -186,6 +187,7 @@ async def cb_buy_confirm(
         await state.clear()
         await answer_or_edit(callback, t("session_expired", lang), home_keyboard(lang))
         return
+    product_name = "—"
     try:
         async with session_factory() as session:
             order = await orders_svc.create_buy_order(
@@ -195,6 +197,9 @@ async def cb_buy_confirm(
                 payment_method_id=int(data["method_id"]),
                 payment_reference=data["reference"],
             )
+            product = await session.get(Product, int(data["product_id"]))
+            if product is not None:
+                product_name = product.name
     except (ValidationError, orders_svc.DuplicateOrderError) as exc:
         await state.clear()
         await answer_or_edit(callback, f"❌ {exc}", home_keyboard(lang))
@@ -204,4 +209,19 @@ async def cb_buy_confirm(
         callback,
         t("order_created", lang, order_id=order.order_number, amount=money_str(order.total_amount)),
         home_keyboard(lang),
+    )
+    # The admin gets a DM for every new order — order ID, buyer, product,
+    # quantity, total and status, with Approve/Reject right in the DM.
+    name = db_user.first_name or db_user.username or "-"
+    admin_text = (
+        "🛒 New buy order!\n"
+        f"🆔 Order ID: {order.order_number}\n"
+        f"👤 Buyer: {name} (@{db_user.username or '-'})\n"
+        f"📦 Product: {product_name}\n"
+        f"🔢 Quantity: {qty_str(data['quantity'])}\n"
+        f"💰 Total: {money_str(order.total_amount)} BDT\n"
+        "📌 Status: Pending"
+    )
+    await notify_admins(
+        callback.bot, admin_text, reply_markup=admin_order_keyboard(order.id),
     )
