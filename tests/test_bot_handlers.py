@@ -758,14 +758,14 @@ async def test_new_sell_order_dms_admin_with_amount_status_and_id(session, sessi
 
 
 async def test_order_created_keyboard_prefills_order_details():
-    from urllib.parse import unquote  # noqa: PLC0415
+    from urllib.parse import parse_qs, urlparse  # noqa: PLC0415
     from app.bot.keyboards import order_created_keyboard  # noqa: PLC0415
     kb = order_created_keyboard(
         "en", order_number="PP-20261130-123456", amount="2,200.00",
     )
     contact = [b for row in kb.inline_keyboard for b in row if b.url][0]
     assert contact.url.startswith("https://t.me/abirhasan6738?text=")
-    prefill = unquote(contact.url)
+    prefill = parse_qs(urlparse(contact.url).query)["text"][0]
     assert prefill == (
         "Hi! I need help with my order.\n"
         "🆔 Order ID: PP-20261130-123456\n"
