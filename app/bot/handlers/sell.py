@@ -209,20 +209,23 @@ async def cb_sell_product(
         min_qty=str(price.min_qty),
         max_qty=str(price.max_qty),
     )
-    if product.kind in ("point_sell", "star", "coupon") and price.min_qty == price.max_qty:
+    if product.kind in ("point_sell", "star", "coupon", "playpass_offer") and price.min_qty == price.max_qty:
         # Fixed packages (200/400/... Points; 150/250/... Stars; $1/$2/...
-        # Coupons) — the package size IS the quantity, so skip the
-        # quantity prompt and go to confirm directly. The Custom Amount
-        # product has min < max, so it falls through to the quantity
-        # prompt below.
-        # NOTE: for point_sell, star and coupon, sell_rate is the TOTAL
-        # package price (owner's price list, e.g. 600 Points = 850 BDT,
-        # 150 Stars = 165 BDT, $1 Coupon = 45 BDT), NOT a per-unit rate
-        # — per-unit rates would round wrong (850/600 = 1.4166...).
+        # Coupons; Roblox 80% $5 Offer) — the package size IS the quantity,
+        # so skip the quantity prompt and go to confirm directly. The
+        # Custom Amount product has min < max, so it falls through to the
+        # quantity prompt below.
+        # NOTE: for point_sell, star, coupon and playpass_offer, sell_rate
+        # is the TOTAL package price (owner's price list, e.g. 600 Points
+        # = 850 BDT, 150 Stars = 165 BDT, $1 Coupon = 45 BDT, Roblox 80%
+        # $5 Offer = 60 BDT), NOT a per-unit rate — per-unit rates would
+        # round wrong (850/600 = 1.4166...).
         quantity = price.min_qty
         payout = price.sell_rate
         await state.update_data(quantity=str(quantity), payout=str(payout))
-        emoji = {"star": "⭐", "coupon": "🏷️"}.get(product.kind, "🪙")
+        emoji = {"star": "⭐", "coupon": "🏷️", "playpass_offer": "🎮"}.get(
+            product.kind, "🪙",
+        )
         await answer_or_edit(
             callback,
             f"{emoji} {product.name}\n"

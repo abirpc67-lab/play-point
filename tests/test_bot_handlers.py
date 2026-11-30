@@ -502,19 +502,37 @@ async def test_playpass_menu_no_products_shows_not_configured(session_factory, f
     assert "Not configured yet" in text
 
 
-async def test_playpass_tap_with_price_asks_quantity(session, session_factory, fake_state):
+async def test_playpass_tap_goes_straight_to_confirm(session, session_factory, fake_state):
+    # PlayPass offers are fixed items (owner fix 30 Nov 20:46): tap ->
+    # straight to the confirm estimate, no quantity prompt.
+    # PlayPass 1 Month = 150.00 BDT total.
     from app.bot.handlers import sell as sell_h  # noqa: PLC0415
     from app.services import products as products_svc  # noqa: PLC0415
+    from tests.conftest import make_user  # noqa: PLC0415
     product = await products_svc.create_product(session, "PlayPass 1 Month", "playpass_offer")
-    await products_svc.set_price(session, product.id, sell_rate="150.00")
+    await products_svc.set_price(
+        session, product.id, sell_rate="150.00", min_qty="1", max_qty="1",
+    )
     cb = FakeCallback(f"sell:prod:{product.id}", user_id=631)
     await sell_h.cb_sell_product(
         cb, lang="en", session_factory=session_factory, state=fake_state,
     )
     text = cb.message.edited[0][0]
     assert "PlayPass 1 Month" in text
-    assert "quantity" in text.lower()
+    assert "Estimated payout: 150.00 BDT" in text
+    assert "quantity" not in text.lower()
     assert fake_state.data["category"] == "playpass_offer"
+    from decimal import Decimal  # noqa: PLC0415
+    assert Decimal(fake_state.data["quantity"]) == Decimal("1")
+    assert fake_state.state is None  # never entered the quantity state
+    user = await make_user(session, telegram_id=631)
+    cb2 = FakeCallback("sell:confirm", user_id=631)
+    await sell_h.cb_sell_confirm(
+        cb2, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    confirm_text = cb2.message.edited[0][0]
+    assert "Sell order created" in confirm_text
+    assert "Payout: 150.00 BDT" in confirm_text
 
 
 async def test_free_items_menu_lists_avira_without_stock_dot(fake_state):
