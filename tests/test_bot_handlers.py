@@ -418,27 +418,92 @@ async def test_playpass_tap_with_price_asks_quantity(session, session_factory, f
     assert fake_state.data["category"] == "playpass_offer"
 
 
-async def test_free_items_menu_lists_proton_vpn(fake_state):
+async def test_free_items_menu_lists_avira_with_stock_dot(session, session_factory, fake_state):
     from app.bot.handlers import free_items as free_h  # noqa: PLC0415
+    from app.services import free_vpn as free_vpn_svc  # noqa: PLC0415
+    # Stock 0 -> red dot, like @goriberbondhu_shop_bot's free list.
     cb = FakeCallback("menu:free_items", user_id=640)
-    await free_h.cb_free_items_menu(cb, lang="en", state=fake_state)
+    await free_h.cb_free_items_menu(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
     text = cb.message.edited[0][0]
     assert "Choose a free item" in text
     keyboard = cb.message.edited[0][1]
     labels = [b.text for row in keyboard.inline_keyboard for b in row]
-    assert "🔒 Proton VPN — Free 1 Month" in labels
+    assert "✨ Avira Phantom VPN (3 Months) — Free 🔴" in labels
+    assert not any("Proton" in label for label in labels)
+    # One account stocked -> green dot.
+    await free_vpn_svc.add_stock(session, ["avira1@example.com:pass1"])
+    cb2 = FakeCallback("menu:free_items", user_id=641)
+    await free_h.cb_free_items_menu(
+        cb2, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    labels2 = [b.text for row in cb2.message.edited[0][1].inline_keyboard for b in row]
+    assert "✨ Avira Phantom VPN (3 Months) — Free 🟢" in labels2
 
 
-async def test_free_proton_vpn_detail_has_contact_admin(fake_state):
+async def test_free_avira_detail_shows_stock_and_claim(session_factory, fake_state):
     from app.bot.handlers import free_items as free_h  # noqa: PLC0415
-    cb = FakeCallback("free:proton_vpn", user_id=641)
-    await free_h.cb_free_proton_vpn(cb, lang="en")
+    cb = FakeCallback("free:avira", user_id=642)
+    await free_h.cb_free_avira(cb, lang="en", session_factory=session_factory)
     text = cb.message.edited[0][0]
-    assert "Proton VPN" in text
-    assert "Free for 1 Month" in text
+    assert "Avira Phantom VPN (3 Months)" in text
+    assert "Price: Free" in text
+    assert "Stock: 0" in text
     keyboard = cb.message.edited[0][1]
-    urls = [b.url for row in keyboard.inline_keyboard for b in row if b.url]
-    assert any("t.me/abirhasan6738" in url for url in urls)
+    labels = [b.text for row in keyboard.inline_keyboard for b in row]
+    assert "🛒 কিনুন" in labels
+
+
+async def test_free_avira_claim_with_stock_delivers_account(session, session_factory, fake_state):
+    from app.bot.handlers import free_items as free_h  # noqa: PLC0415
+    from app.services import free_vpn as free_vpn_svc  # noqa: PLC0415
+    await free_vpn_svc.add_stock(session, ["avira1@example.com:pass1", "avira2@example.com:pass2"])
+    cb = FakeCallback("free:avira:claim", user_id=650)
+    await free_h.cb_free_avira_claim(cb, lang="en", session_factory=session_factory)
+    text = cb.message.edited[0][0]
+    assert "avira1@example.com:pass1" in text
+    assert await free_vpn_svc.available_count(session) == 1
+    claimed = await free_vpn_svc.get_user_claim(session, 650)
+    assert claimed is not None and claimed.account == "avira1@example.com:pass1"
+
+
+async def test_free_avira_claim_no_stock_shows_out_of_stock(session_factory, fake_state):
+    from app.bot.handlers import free_items as free_h  # noqa: PLC0415
+    cb = FakeCallback("free:avira:claim", user_id=651)
+    await free_h.cb_free_avira_claim(cb, lang="en", session_factory=session_factory)
+    text = cb.message.edited[0][0]
+    assert "out of stock" in text.lower()
+
+
+async def test_free_avira_claim_twice_returns_same_account(session, session_factory, fake_state):
+    from app.bot.handlers import free_items as free_h  # noqa: PLC0415
+    from app.services import free_vpn as free_vpn_svc  # noqa: PLC0415
+    await free_vpn_svc.add_stock(session, ["avira1@example.com:pass1"])
+    cb = FakeCallback("free:avira:claim", user_id=652)
+    await free_h.cb_free_avira_claim(cb, lang="en", session_factory=session_factory)
+    cb2 = FakeCallback("free:avira:claim", user_id=652)
+    await free_h.cb_free_avira_claim(cb2, lang="en", session_factory=session_factory)
+    text2 = cb2.message.edited[0][0]
+    assert "already claimed" in text2.lower()
+    assert "avira1@example.com:pass1" in text2
+    assert await free_vpn_svc.available_count(session) == 0
+
+
+async def test_admin_freevpn_add_stock(session, session_factory, fake_state):
+    from app.bot.handlers import admin as admin_h  # noqa: PLC0415
+    from app.services import admin as admin_svc  # noqa: PLC0415
+    from app.services import free_vpn as free_vpn_svc  # noqa: PLC0415
+    await admin_svc.ensure_roles_exist(session)
+    await admin_svc.bootstrap_super_admin(session, 660)
+    msg = FakeMessage(
+        text="avira1@example.com:pass1\navira2@example.com:pass2\n", user_id=660,
+    )
+    await admin_h.admin_freevpn_accounts(
+        msg, session_factory=session_factory, state=fake_state,
+    )
+    assert "2 account(s) added" in msg.sent[0][0]
+    assert await free_vpn_svc.available_count(session) == 2
 
 
 async def test_display_labels():

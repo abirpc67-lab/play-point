@@ -185,6 +185,26 @@ class ProductPrice(Base, TimestampMixin):
     product: Mapped["Product"] = relationship("Product", back_populates="prices")
 
 
+# ---------------------------------------------------------------- free VPN stock
+class FreeVpnStock(Base, TimestampMixin):
+    """One row = one Avira Phantom VPN account the admin stocked for the
+    Free Items giveaway. ``account`` holds the credential line as the admin
+    pasted it (e.g. ``email:password`` or a code) and is handed to exactly
+    one user when claimed. Owner order 30 Nov 18:54: stock system, bot
+    auto-delivers; mirrors @goriberbondhu_shop_bot's free Avira offer."""
+
+    __tablename__ = "free_vpn_stock"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    item_key: Mapped[str] = mapped_column(String(64), default="avira_phantom_vpn", nullable=False)
+    # avira_phantom_vpn (only item for now; keyed so more free items can reuse it)
+    account: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="available", nullable=False)
+    # available | claimed
+    claimed_by_telegram_id: Mapped[int | None] = mapped_column(Integer)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class PaymentMethod(Base, TimestampMixin):
     __tablename__ = "payment_methods"
 

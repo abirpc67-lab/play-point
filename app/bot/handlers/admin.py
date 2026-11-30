@@ -27,6 +27,7 @@ from app.models import (
 )
 from app.security import AlreadyProcessedError, PermissionDeniedError, ValidationError
 from app.services import admin as admin_svc
+from app.services import free_vpn as free_vpn_svc
 from app.services import orders as orders_svc
 from app.services import payments as payments_svc
 from app.services import products as products_svc
@@ -48,6 +49,10 @@ class AdminMethodStates(StatesGroup):
     name = State()
     account_number = State()
     instructions = State()
+
+
+class AdminFreeVpnStates(StatesGroup):
+    accounts = State()
 
 
 async def _check_admin(callback_or_msg, session_factory, permission: str | None = None) -> bool:
@@ -549,6 +554,61 @@ async def admin_method_instructions(
         )
     await state.clear()
     await message.answer(f"✅ Payment method '{data['name']}' added.")
+
+
+# ---------------------------------------------------------------- free VPN stock
+@router.callback_query(F.data == "admin:freevpn")
+async def cb_admin_freevpn(callback: CallbackQuery, lang: str, session_factory):
+    if not await _check_admin(callback, session_factory, "products.manage"):
+        await _deny(callback, lang)
+        return
+    async with session_factory() as session:
+        available = await free_vpn_svc.available_count(session)
+        claimed = await free_vpn_svc.claimed_count(session)
+    text = (
+        "🎁 Free VPN Stock — Avira Phantom VPN (3 Months)\n"
+        f"📦 Available: {available}\n"
+        f"✅ Claimed: {claimed}\n\n"
+        "The bot hands one account to each claiming user automatically."
+    )
+    rows = [
+        [InlineKeyboardButton(text="➕ Add Avira accounts", callback_data="admin:freevpn:add")],
+        [InlineKeyboardButton(text="⬅️ Admin", callback_data="admin:home")],
+    ]
+    await answer_or_edit(callback, text, InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@router.callback_query(F.data == "admin:freevpn:add")
+async def cb_admin_freevpn_add(
+    callback: CallbackQuery, lang: str, session_factory, state: FSMContext,
+):
+    if not await _check_admin(callback, session_factory, "products.manage"):
+        await _deny(callback, lang)
+        return
+    await state.set_state(AdminFreeVpnStates.accounts)
+    await answer_or_edit(
+        callback,
+        "✍️ Paste Avira accounts — one per line (email:password or a code).\n"
+        "Each line becomes one claimable account.",
+        None,
+    )
+
+
+@router.message(AdminFreeVpnStates.accounts)
+async def admin_freevpn_accounts(message: Message, session_factory, state: FSMContext):
+    if not await _check_admin(message, session_factory, "products.manage"):
+        await _deny(message)
+        return
+    lines = (message.text or "").splitlines()
+    async with session_factory() as session:
+        try:
+            added = await free_vpn_svc.add_stock(session, lines)
+        except ValidationError as exc:
+            await message.answer(f"❌ {exc}")
+            return
+        available = await free_vpn_svc.available_count(session)
+    await state.clear()
+    await message.answer(f"✅ {added} account(s) added. Stock now: {available}.")
 
 
 # ---------------------------------------------------------------- reports / system / home

@@ -55,11 +55,25 @@ STRINGS: dict[str, dict[str, str]] = {
     "choose_playpass": {"en": "Choose the offer:", "bn": "অফার বেছে নিন:"},
     "menu_free_items": {"en": "🎁 Free Items", "bn": "🎁 ফ্রি আইটেমস"},
     "choose_free_item": {"en": "Choose a free item:", "bn": "ফ্রি আইটেম বেছে নিন:"},
-    "free_item_proton_vpn": {"en": "🔒 Proton VPN — Free 1 Month", "bn": "🔒 Proton VPN — ১ মাস ফ্রি"},
-    "free_item_proton_vpn_detail": {
-        "en": "🔒 Proton VPN\n🆓 Free for 1 Month\n\nProton VPN — free for 1 month.\n\nTo get it, message the admin below 👇",
-        "bn": "🔒 Proton VPN\n🆓 ১ মাস ফ্রি\n\nProton VPN — ১ মাস সম্পূর্ণ ফ্রি।\n\nপেতে নিচে admin-কে মেসেজ করো 👇",
+    "free_item_avira": {"en": "✨ Avira Phantom VPN (3 Months) — Free", "bn": "✨ Avira Phantom VPN (3 Months) — Free"},
+    "free_item_avira_detail": {
+        "en": "✨ Avira Phantom VPN (3 Months)\n💰 Price: Free\n📝 Details: 3 Month\n📦 Stock: {stock}",
+        "bn": "✨ Avira Phantom VPN (3 Months)\n💰 দাম: Free\n📝 বিবরণ: 3 Month\n📦 স্টক: {stock}",
     },
+    "free_claim": {"en": "🛒 কিনুন", "bn": "🛒 কিনুন"},
+    "free_out_of_stock": {
+        "en": "⚠️ This product is out of stock. Please try again later.",
+        "bn": "⚠️ এই পণ্যটির স্টক শেষ। পরে আবার চেষ্টা করুন।",
+    },
+    "free_claimed": {
+        "en": "✅ You got Avira Phantom VPN (3 Months)!\n\n🔐 Your account:\n{account}\n\n📲 Download the Avira Phantom VPN app and log in with this account.",
+        "bn": "✅ Avira Phantom VPN (3 Months) পেয়ে গেছো!\n\n🔐 তোমার অ্যাকাউন্ট:\n{account}\n\n📲 Avira Phantom VPN অ্যাপ ডাউনলোড করে এই অ্যাকাউন্ট দিয়ে লগইন করো।",
+    },
+    "free_already_claimed": {
+        "en": "✅ You already claimed this free VPN.\n\n🔐 Your account:\n{account}",
+        "bn": "✅ তুমি এই ফ্রি VPN আগেই নিয়েছো।\n\n🔐 তোমার অ্যাকাউন্ট:\n{account}",
+    },
+    "admin_free_vpn_stock": {"en": "🎁 Free VPN Stock", "bn": "🎁 ফ্রি VPN স্টক"},
     "not_found": {"en": "❌ Not found.", "bn": "❌ পাওয়া যায়নি।"},
     "menu_quick_sell": {"en": "⚡ Quick Sell", "bn": "⚡ Quick Sell"},
     "menu_wallet": {"en": "👛 Wallet", "bn": "👛 ওয়ালেট"},
