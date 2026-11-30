@@ -522,6 +522,19 @@ async def test_wallet_keyboard_is_bilingual():
     assert "⬇️ উত্তোলন" in labels_bn
 
 
+async def test_stale_quick_sell_button_opens_playpass(session_factory, fake_state):
+    # Old dashboard messages still carry the removed Quick Sell button —
+    # tapping it must open PlayPass Offer Sell, not the removed flow.
+    from app.bot.handlers import sell as sell_h  # noqa: PLC0415
+    cb = FakeCallback("menu:quick_sell", user_id=632)
+    await sell_h.cb_quick_sell_menu(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text = cb.message.edited[0][0]
+    assert "Not configured yet" in text
+    assert "Quick Sell" not in text
+
+
 async def test_all_dashboard_buttons_exist():
     from app.bot.keyboards import dashboard_keyboard  # noqa: PLC0415
     kb = dashboard_keyboard("en")

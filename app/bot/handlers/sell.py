@@ -98,14 +98,13 @@ async def cb_playpass_sell_menu(
 
 
 @router.callback_query(F.data == "menu:quick_sell")
-async def cb_quick_sell_menu(callback: CallbackQuery, lang: str, state: FSMContext):
-    await state.clear()
-    await state.update_data(kind="quick_sell")
-    await answer_or_edit(
-        callback,
-        "⚡ " + ("Quick Sell — choose what to sell:" if lang == "en" else "Quick Sell — কী বিক্রি করবেন:"),
-        sell_category_keyboard(lang),
-    )
+async def cb_quick_sell_menu(
+    callback: CallbackQuery, lang: str, session_factory, state: FSMContext,
+):
+    # Quick Sell was removed by owner order 30 Nov 15:18 — the button still
+    # exists on OLD dashboard messages Telegram never updates, so it now
+    # opens PlayPass Offer Sell instead of the removed flow.
+    await cb_playpass_sell_menu(callback, lang, session_factory, state)
 
 
 @router.callback_query(F.data.startswith(("sell:cat:", "qsell:cat:")))
