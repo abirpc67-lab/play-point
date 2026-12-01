@@ -4,8 +4,9 @@ Owner order (voice note 30 Nov 23:17, confirmed in chat 1 Dec 08:25):
 when an order or a deposit is approved, the bot automatically posts the
 payment proof to the Payment Proof Telegram group — amount, payment
 method, account number, TrxID and time, plus the payment screenshot
-when one exists. Withdrawals are NOT posted (money out, not a payment
-received).
+when one exists. Withdrawals are posted too (user order 1 Dec 12:41):
+amount, method, the customer's account number and time — no TrxID
+and no photo, because a withdrawal has neither.
 
 Best-effort by design: a failed group post must never break the approval
 itself — errors are logged and swallowed, and the function reports
@@ -50,17 +51,25 @@ def build_payment_success_text(
     reference: str | None = None,
     when: datetime | None = None,
 ) -> str:
-    """Caption for the group post. ``kind`` is 'order' or 'deposit'."""
-    title = f"🧾 Order {ref}" if kind == "order" else f"🧾 Deposit {ref}"
-    return (
-        "✅ Payment Successful\n"
-        f"{title}\n"
-        f"💰 Amount: {money_str(amount)} BDT\n"
-        f"💳 Method: {method_name or '—'}\n"
-        f"📱 Account: {account_number or '—'}\n"
-        f"🔢 TrxID: {reference or '—'}\n"
-        f"🕐 Time: {dhaka_now_str(when)}"
-    )
+    """Caption for the group post. ``kind`` is 'order', 'deposit' or
+    'withdrawal' — withdrawals have no TrxID, so that line is omitted."""
+    if kind == "withdrawal":
+        header = "✅ Withdrawal Approved"
+        title = f"🧾 Withdrawal {ref}"
+    else:
+        header = "✅ Payment Successful"
+        title = f"🧾 Order {ref}" if kind == "order" else f"🧾 Deposit {ref}"
+    lines = [
+        header,
+        title,
+        f"💰 Amount: {money_str(amount)} BDT",
+        f"💳 Method: {method_name or '—'}",
+        f"📱 Account: {account_number or '—'}",
+    ]
+    if kind != "withdrawal":
+        lines.append(f"🔢 TrxID: {reference or '—'}")
+    lines.append(f"🕐 Time: {dhaka_now_str(when)}")
+    return "\n".join(lines)
 
 
 def _resolve_proof_file(proof_path: str | None) -> Path | None:

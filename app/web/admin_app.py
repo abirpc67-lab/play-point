@@ -759,12 +759,19 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         try:
             async with session_factory() as session:
                 wd, _entry = await wallet_svc.approve_withdrawal(session, wd_id, tid)
+                method = await session.get(PaymentMethod, wd.payment_method_id)
+                method_name = method.name if method else None
         except (ValueError, AlreadyProcessedError) as exc:
             if back:
                 return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await withdrawal_detail(request, wd_id, error=str(exc))
         await _notify_user(
             wd.user_id, f"✅ Your withdrawal of {money_str(wd.amount)} BDT was approved!")
+        await group_posts_svc.post_payment_success(
+            bot, kind="withdrawal", ref=f"#{wd_id}",
+            amount=wd.amount, method_name=method_name,
+            account_number=wd.account_number,
+        )
         if back:
             return RedirectResponse(_with_param(back, "msg", f"Withdrawal #{wd_id} approved"), status_code=303)
         return RedirectResponse(

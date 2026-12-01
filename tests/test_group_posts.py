@@ -62,11 +62,39 @@ def test_build_deposit_text_missing_fields():
     assert "TrxID: —" in text
 
 
+def test_build_withdrawal_text_no_trxid():
+    text = group_posts_svc.build_payment_success_text(
+        "withdrawal", "#5", Decimal("500"),
+        method_name="bKash", account_number="01712345678",
+    )
+    assert "✅ Withdrawal Approved" in text
+    assert "🧾 Withdrawal #5" in text
+    assert "500.00 BDT" in text
+    assert "bKash" in text
+    assert "01712345678" in text
+    assert "TrxID" not in text
+
+
 def test_payment_proof_group_default():
     assert group_posts_svc.payment_proof_group_id() == PROOF_GROUP
 
 
 # ---------------------------------------------------------------- posting
+
+async def test_post_withdrawal_text_only():
+    bot = FakeBot()
+    ok = await group_posts_svc.post_payment_success(
+        bot, kind="withdrawal", ref="#5", amount=Decimal("500"),
+        method_name="bKash", account_number="01712345678",
+    )
+    assert ok is True
+    assert len(bot.sent_messages) == 1
+    chat_id, text = bot.sent_messages[0]
+    assert chat_id == PROOF_GROUP
+    assert "Withdrawal Approved" in text
+    assert "Withdrawal #5" in text
+    assert bot.sent_photos == []
+
 
 async def test_post_order_text_only_no_proof():
     bot = FakeBot()

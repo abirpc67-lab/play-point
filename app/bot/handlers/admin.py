@@ -385,11 +385,18 @@ async def cb_admin_withdrawal_approve(callback: CallbackQuery, lang: str, sessio
             wd, _entry = await wallet_svc.approve_withdrawal(session, wd_id, callback.from_user.id)
             await admin_svc.audit(session, callback.from_user.id, "withdrawal.approve", f"withdrawal={wd.id}")
             user = await session.get(User, wd.user_id)
+            method = await session.get(PaymentMethod, wd.payment_method_id)
+            method_name = method.name if method else None
     except (ValidationError, AlreadyProcessedError) as exc:
         await callback.answer(str(exc), show_alert=True)
         return
     await _notify(callback.bot, user.telegram_id,
                   f"✅ Your withdrawal of {money_str(wd.amount)} BDT was approved!")
+    await group_posts_svc.post_payment_success(
+        callback.bot, kind="withdrawal", ref=f"#{wd.id}",
+        amount=wd.amount, method_name=method_name,
+        account_number=wd.account_number,
+    )
     await callback.answer("Approved ✅")
     await cb_admin_withdrawals(callback, lang, session_factory)
 
