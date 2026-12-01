@@ -66,6 +66,7 @@ async def set_language(session, user: User, lang: str) -> User:
     if lang not in ("bn", "en"):
         raise ValidationError("language must be 'bn' or 'en'")
     user.language = lang
+    user.language_set = True
     await session.commit()
     return user
 

@@ -133,6 +133,7 @@ async def test_language_callback_switches_to_bangla(session, session_factory, fa
     refreshed = await users_svc.get_user_by_telegram(session, 603)
     await session.refresh(refreshed)
     assert refreshed.language == "bn"
+    assert refreshed.language_set is True
     # Dashboard was rendered (edit or new message).
     assert cb.message.edited or cb.message.sent
 
@@ -379,8 +380,39 @@ async def test_verify_join_success_marks_verified(monkeypatch, session, session_
         )
         await session.refresh(user)
         assert user.join_verified is True
+        # Fresh user has never picked a language: the picker comes BEFORE
+        # the dashboard, not the dashboard itself.
         text = cb.message.edited[0][0] if cb.message.edited else cb.message.sent[0][0]
-        assert "PLAY POINT Dashboard" in text
+        assert "Choose your language" in text
+        keyboard = cb.message.edited[0][1] if cb.message.edited else cb.message.sent[0][1]
+        labels = [b.text for row in keyboard.inline_keyboard for b in row]
+        assert any("বাংলা" in label for label in labels)
+        assert any("English" in label for label in labels)
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_verify_join_with_language_set_goes_to_dashboard(monkeypatch, session, session_factory):
+    from app.bot.handlers import join as join_h  # noqa: PLC0415
+    from app.config import get_settings  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    get_settings.cache_clear()
+    try:
+        user, _ = await users_svc.get_or_create_user(session, 614, "joiner5", "Joiner5")
+        await users_svc.set_language(session, user, "bn")
+        bot = FakeBot({-5167898134: "member", -5362892194: "member"})
+        cb = FakeCallback("join:verify", user_id=614, bot=bot)
+        await join_h.cb_verify_join(
+            cb, db_user=user, lang="bn", session_factory=session_factory
+        )
+        await session.refresh(user)
+        assert user.join_verified is True
+        text = cb.message.edited[0][0] if cb.message.edited else cb.message.sent[0][0]
+        # Dashboard rendered in the user's chosen language (bn here).
+        assert "PLAY POINT" in text
+        assert "ড্যাশবোর্ড" in text
+        assert "Choose your language" not in text
     finally:
         get_settings.cache_clear()
 

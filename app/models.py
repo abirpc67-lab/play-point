@@ -46,6 +46,10 @@ class User(Base, TimestampMixin):
     username: Mapped[str | None] = mapped_column(String(64))
     first_name: Mapped[str | None] = mapped_column(String(128))
     language: Mapped[str] = mapped_column(String(2), default="en", nullable=False)
+    language_set: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # True once the user explicitly picked a language (post-join picker or
+    # Language Settings). False = still on the "en" default, show the picker
+    # right after a successful join Verify.
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     # active | suspended
     join_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

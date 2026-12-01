@@ -12,7 +12,7 @@ from aiogram import F, Router
 from aiogram.types import CallbackQuery
 
 from app.bot.handlers.common import answer_or_edit, render_dashboard
-from app.bot.keyboards import join_keyboard
+from app.bot.keyboards import join_keyboard, language_keyboard
 from app.config import get_settings
 from app.i18n import t
 from app.services import users as users_svc
@@ -98,10 +98,20 @@ async def cb_verify_join(
         )
         await callback.answer()
         return
+    language_set = True
     async with session_factory() as session:
         user = await users_svc.get_user_by_telegram(session, db_user.telegram_id)
         if user is not None:
             user.join_verified = True
+            language_set = bool(user.language_set)
             await session.commit()
     await callback.answer(t("join_verified", lang))
+    if not language_set:
+        # First time through: the user has never picked a language — show
+        # the Bangla / English picker BEFORE the dashboard. Picking one
+        # (cb_language) saves it and opens the dashboard in that language.
+        # Users who already picked one go straight to the dashboard, and
+        # can still change it later via menu Language Settings.
+        await answer_or_edit(callback, t("welcome", lang), language_keyboard())
+        return
     await render_dashboard(callback, session_factory, db_user, lang)
