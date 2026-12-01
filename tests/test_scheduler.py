@@ -1,6 +1,7 @@
-"""In-app scheduler (smart batch 3): daily report, deal post, weekly
+"""In-app scheduler (smart batch 3): daily report, weekly
 totals and the pile-up alert — each once per period, never doubled
-after a restart."""
+after a restart. The 21:00 daily deal post (#33) was removed 1 Dec 2026
+on the owner's order — a 21:00 tick must send nothing to the Main group."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -58,15 +59,16 @@ async def test_daily_report_runs_once_per_day(session_factory):
     assert len(fake.sent) == 1
 
 
-async def test_deal_post_goes_to_main_group_at_21(session_factory):
-    """#33: the 21:00 deal post lands in the Main group only."""
+async def test_no_deal_post_at_21(session_factory):
+    """#33 removed 1 Dec 2026 (owner order): the 21:00 tick posts
+    nothing to the Main group any more."""
     fake = _FakeBot()
     today = datetime(2026, 12, 1, tzinfo=DHAKA)
     await _mark_done(session_factory,
                      scheduler_last_daily_report="2026-12-01")
     ran = await scheduler_svc.tick_once(fake, session_factory, _settings(), _at(today, 21, 5))
-    assert ran == ["deal_post"]
-    assert any(chat == -5362892194 and "Today's deals" in text for chat, text in fake.sent)
+    assert ran == []
+    assert fake.sent == []
 
 
 async def test_weekly_totals_on_sunday_21(session_factory):
@@ -76,8 +78,7 @@ async def test_weekly_totals_on_sunday_21(session_factory):
     sunday = datetime(2026, 12, 6, tzinfo=DHAKA)
     assert sunday.weekday() == 6
     await _mark_done(session_factory,
-                     scheduler_last_daily_report="2026-12-06",
-                     scheduler_last_deal_post="2026-12-06")
+                     scheduler_last_daily_report="2026-12-06")
     ran = await scheduler_svc.tick_once(fake, session_factory, _settings(), _at(sunday, 21, 5))
     assert ran == ["weekly_totals"]
     assert any(chat == -5167898134 and "Weekly Totals" in text for chat, text in fake.sent)
@@ -91,7 +92,6 @@ async def test_pileup_alert_and_cooldown(session_factory):
     today = datetime(2026, 12, 1, tzinfo=DHAKA)
     await _mark_done(session_factory,
                      scheduler_last_daily_report="2026-12-01",
-                     scheduler_last_deal_post="2026-12-01",
                      scheduler_last_weekly="2026-W49")
     ran = await scheduler_svc.tick_once(fake, session_factory, _settings(), _at(today, 12, 0))
     assert ran == ["pileup_alert"]
@@ -107,7 +107,6 @@ async def test_no_pileup_alert_when_queue_is_small(session_factory):
     today = datetime(2026, 12, 1, tzinfo=DHAKA)
     await _mark_done(session_factory,
                      scheduler_last_daily_report="2026-12-01",
-                     scheduler_last_deal_post="2026-12-01",
                      scheduler_last_weekly="2026-W49")
     ran = await scheduler_svc.tick_once(fake, session_factory, _settings(), _at(today, 12, 0))
     assert ran == []

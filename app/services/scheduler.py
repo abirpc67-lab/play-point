@@ -4,8 +4,6 @@ One background task, waking every 5 minutes, that sends:
 
 - #15 daily report DM to the admins at 07:00 Dhaka — yesterday's orders
   and revenue, plus everything still pending right now.
-- #33 daily deal post to the Main group at 21:00 Dhaka — today's
-  approved deals (count + revenue).
 - #36 weekly totals post to the Payment Proof group, Sundays 21:00
   Dhaka — the last 7 days' orders, revenue, deposits and withdrawals.
 - #17 pile-up alert DM to the admins when work piles up (6+ pending
@@ -121,18 +119,6 @@ async def daily_report_text(session) -> str:
         lines.append("")
         lines.append(f"🎂 Birthdays today: {', '.join(names)}")
     return "\n".join(lines)
-
-
-async def deal_post_text(session) -> str:
-    """#33: today's approved deals, for the Main group."""
-    report = await reports_svc.daily_report(session, utcnow())
-    return (
-        "🎉 Today's deals — PLAY POINT\n"
-        f"📋 Orders today: {report['orders']} "
-        f"(completed {report['completed_orders']})\n"
-        f"💰 Revenue today: {money_str(report['completed_volume_bdt'])} BDT\n"
-        "🛒 Buy & sell Play Points safely — @playpointbd_official_bot"
-    )
 
 
 async def weekly_totals_text(session) -> str:
@@ -304,13 +290,6 @@ async def tick_once(bot, session_factory, settings, now: datetime | None = None)
             await _send_admins(bot, settings, await daily_report_text(session), session)
             await admin_svc.set_setting(session, "scheduler_last_daily_report", today)
             ran.append("daily_report")
-        # #33 daily deal post — 21:00 or later, once per day.
-        last_deal = await admin_svc.get_setting(session, "scheduler_last_deal_post", "")
-        if last_deal != today and now.hour >= 21:
-            await _send_group(bot, group_posts_svc.main_group_chat_id(),
-                              await deal_post_text(session))
-            await admin_svc.set_setting(session, "scheduler_last_deal_post", today)
-            ran.append("deal_post")
         # #36 weekly totals — Sunday 21:00 or later (Monday catch-up),
         # once per ISO week.
         last_weekly = await admin_svc.get_setting(session, "scheduler_last_weekly", "")
@@ -361,7 +340,7 @@ async def tick_once(bot, session_factory, settings, now: datetime | None = None)
 
 async def run_scheduler(bot, session_factory, settings) -> None:
     """Background task started from main(): tick every 5 minutes."""
-    logger.info("Scheduler started (daily report 07:00, deal post 21:00, weekly Sun 21:00 Dhaka).")
+    logger.info("Scheduler started (daily report 07:00, weekly Sun 21:00 Dhaka).")
     while True:
         try:
             ran = await tick_once(bot, session_factory, settings)

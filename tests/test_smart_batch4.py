@@ -255,7 +255,6 @@ async def test_scheduled_announcement_posts_at_its_time(session_factory):
     today = datetime(2026, 12, 1, tzinfo=DHAKA)  # a Tuesday
     await _mark_done(session_factory,
                      scheduler_last_daily_report="2026-12-01",
-                     scheduler_last_deal_post="2026-12-01",
                      scheduler_last_birthday="2026-12-01")
     async with session_factory() as s:
         s.add(Announcement(title="Flash sale", body="50% off today",
@@ -332,7 +331,6 @@ async def test_weekly_backup_runs_on_sunday_22(session_factory, tmp_path):
     assert sunday.weekday() == 6
     await _mark_done(session_factory,
                      scheduler_last_daily_report="2026-12-06",
-                     scheduler_last_deal_post="2026-12-06",
                      scheduler_last_birthday="2026-12-06",
                      scheduler_last_weekly="2026-W49")
     fake = _FakeBot()
