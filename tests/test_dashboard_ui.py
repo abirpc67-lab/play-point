@@ -457,3 +457,121 @@ async def test_weekly_revenue_chart_and_todays_pending_qa(tmp_path):
         assert 'id="attention"' in resp.text
     finally:
         await eng.dispose()
+
+
+async def test_payout_queue_page(tmp_path):
+    """Smart batch 2 #21/#24: one screen with every pending
+    withdrawal — full account numbers, oldest first, Copy-all."""
+    from app.services import payments as payments_svc  # noqa: PLC0415
+    from app.services import wallet as wallet_svc  # noqa: PLC0415
+    from tests.conftest import make_method  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        async with factory() as s:
+            user = await make_user(s, telegram_id=771, username="buyerone")
+            method = await make_method(s)
+            dep = await payments_svc.create_deposit_request(
+                s, user, method.id, "100.00", "TXN-PQ1")
+            await wallet_svc.approve_deposit(s, dep.id, 8502501681)
+            await payments_svc.create_withdrawal_request(
+                s, user, method.id, "50.00", "01812345678")
+            await s.commit()
+        resp = client.get("/payout-queue")
+        assert resp.status_code == 200, resp.text
+        assert "01812345678" in resp.text
+        assert "Copy all" in resp.text
+        assert "50" in resp.text
+    finally:
+        await eng.dispose()
+
+
+async def test_duplicate_trxid_flagged(tmp_path):
+    """Smart batch 2 #22: the same TrxID on two records gets a
+    ⚠️ DUP flag on the list and a warning on the detail page."""
+    from app.services import payments as payments_svc  # noqa: PLC0415
+    from tests.conftest import make_method  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        async with factory() as s:
+            user = await make_user(s, telegram_id=771, username="buyerone")
+            method = await make_method(s)
+            await payments_svc.create_deposit_request(
+                s, user, method.id, "100.00", "TXN-DUP1")
+            dep2 = await payments_svc.create_deposit_request(
+                s, user, method.id, "50.00", "TXN-DUP1")
+            await s.commit()
+            dep2_id = dep2.id
+        resp = client.get("/deposits")
+        assert resp.status_code == 200, resp.text
+        assert "⚠️ DUP" in resp.text
+        resp = client.get(f"/deposits/{dep2_id}")
+        assert "Duplicate TrxID" in resp.text
+        assert "already used" in resp.text
+    finally:
+        await eng.dispose()
+
+
+async def test_auto_suspend_via_web_rejects(tmp_path):
+    """Smart batch 2 #23 (web path): the 3rd rejected deposit
+    auto-suspends the user and says so in the redirect message."""
+    from app.services import payments as payments_svc  # noqa: PLC0415
+    from tests.conftest import make_method  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        async with factory() as s:
+            user = await make_user(s, telegram_id=771, username="buyerone")
+            method = await make_method(s)
+            ids = []
+            for ref in ("TXN-S1", "TXN-S2", "TXN-S3"):
+                dep = await payments_svc.create_deposit_request(
+                    s, user, method.id, "100.00", ref)
+                ids.append(dep.id)
+            await s.commit()
+            user_id = user.id
+        for dep_id in ids[:2]:
+            resp = client.post(f"/deposits/{dep_id}/reject", follow_redirects=False)
+            assert resp.status_code == 303, resp.text
+            assert "auto-suspended" not in resp.headers["location"]
+        resp = client.post(f"/deposits/{ids[2]}/reject", follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        assert "auto-suspended" in resp.headers["location"]
+        from app.models import User  # noqa: PLC0415
+
+        async with factory() as s:
+            db_user = await s.get(User, user_id)
+            assert db_user.status == "suspended"
+    finally:
+        await eng.dispose()
+
+
+async def test_low_balance_alert_on_withdrawal_approve(tmp_path):
+    """Smart batch 2 #25: approving a withdrawal that drops the
+    wallet under 100 BDT sends the user a low-balance warning."""
+    from app.services import payments as payments_svc  # noqa: PLC0415
+    from app.services import wallet as wallet_svc  # noqa: PLC0415
+    from tests.conftest import make_method  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        async with factory() as s:
+            user = await make_user(s, telegram_id=771, username="buyerone")
+            method = await make_method(s)
+            dep = await payments_svc.create_deposit_request(
+                s, user, method.id, "100.00", "TXN-LB1")
+            await wallet_svc.approve_deposit(s, dep.id, 8502501681)
+            wd = await payments_svc.create_withdrawal_request(
+                s, user, method.id, "50.00", "01812345678")
+            await s.commit()
+            wd_id = wd.id
+        resp = client.post(f"/withdrawals/{wd_id}/approve", follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        assert any("100 BDT" in text for _, text in fake.sent), fake.sent
+    finally:
+        await eng.dispose()

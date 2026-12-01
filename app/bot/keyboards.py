@@ -201,9 +201,15 @@ def sell_country_keyboard(
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def payment_method_keyboard(lang: str, methods: list, prefix: str) -> InlineKeyboardMarkup:
+def payment_method_keyboard(lang: str, methods: list, prefix: str,
+                            last_method_id: int | None = None) -> InlineKeyboardMarkup:
+    """Payment method picker. When the user's last used method is known
+    (smart batch 2 #27) it is marked ✅ so they can tap it again
+    without thinking."""
     rows = [
-        [InlineKeyboardButton(text=f"💳 {m.name}", callback_data=f"{prefix}:m:{m.id}")]
+        [InlineKeyboardButton(
+            text=f"{'✅ ' if last_method_id == m.id else '💳 '}{m.name}",
+            callback_data=f"{prefix}:m:{m.id}")]
         for m in methods
     ]
     rows.append([

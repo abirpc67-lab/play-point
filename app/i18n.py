@@ -255,6 +255,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "💳 This number is now saved — next time you won't have to type it.",
         "bn": "💳 এই নম্বরটা save হয়ে গেছে — পরেরবার আর লিখতে হবে না।",
     },
+    "low_balance": {
+        "en": "⚠️ Your wallet balance is below 100 BDT — top up soon so your orders keep working.",
+        "bn": "⚠️ আপনার wallet balance ১০০ BDT-এর নিচে — শীঘ্রই top-up করুন, নইলে order আটকে যাবে।",
+    },
     "wallet_setup": {"en": "💳 My Payout Number", "bn": "💳 আমার পেমেন্ট নম্বর"},
     "wallet_setup_intro": {
         "en": "Save your bKash / Nagad number once — withdrawals will use it automatically, you won't have to type it every time.",

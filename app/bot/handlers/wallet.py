@@ -18,16 +18,55 @@ from app.bot.keyboards import (
     wallet_keyboard,
 )
 from app.i18n import t
-from app.models import DepositRequest, PaymentMethod
+from app.models import DepositRequest, PaymentMethod, WithdrawalRequest
 from app.security import ValidationError, validate_reference
 from app.services import payments as payments_svc
 from app.services import payout_accounts as payout_svc
 from app.services import proofs as proofs_svc
+from app.services import users as users_svc
 from app.services import wallet as wallet_svc
 from app.services.users import InsufficientFundsError
 from app.utils import is_valid_amount, money_str
+from sqlalchemy import select
 
 router = Router()
+
+
+async def last_method_id(session, user_id: int) -> int | None:
+    """The user's most recently used payment method (deposit or
+    withdrawal) — shown ✅ first so they don't have to pick again
+    (smart batch 2 #27). Compared by created_at: deposit and
+    withdrawal ids live in different tables and cannot be compared."""
+    from datetime import datetime  # noqa: PLC0415
+
+    dep = (await session.execute(
+        select(DepositRequest).where(DepositRequest.user_id == user_id)
+        .order_by(DepositRequest.created_at.desc(), DepositRequest.id.desc())
+        .limit(1))).scalar_one_or_none()
+    wd = (await session.execute(
+        select(WithdrawalRequest).where(WithdrawalRequest.user_id == user_id)
+        .order_by(WithdrawalRequest.created_at.desc(), WithdrawalRequest.id.desc())
+        .limit(1))).scalar_one_or_none()
+    if dep is None and wd is None:
+        return None
+    if dep is None:
+        return wd.payment_method_id
+    if wd is None:
+        return dep.payment_method_id
+    dep_at = dep.created_at or datetime.min
+    wd_at = wd.created_at or datetime.min
+    # SQLite returns naive datetimes; in-memory rows are aware — strip
+    # tzinfo from both (all values are UTC) before comparing.
+    dep_at = dep_at.replace(tzinfo=None)
+    wd_at = wd_at.replace(tzinfo=None)
+    return dep.payment_method_id if dep_at >= wd_at else wd.payment_method_id
+
+
+async def _last_method_for_tid(session, telegram_id: int) -> int | None:
+    db_user = await users_svc.get_user_by_telegram(session, telegram_id)
+    if db_user is None:
+        return None
+    return await last_method_id(session, db_user.id)
 
 
 class DepositStates(StatesGroup):
@@ -71,6 +110,7 @@ async def cb_wallet_setup(callback: CallbackQuery, lang: str, session_factory, s
     await state.clear()
     async with session_factory() as session:
         methods = await payments_svc.list_payment_methods(session)
+        last = await _last_method_for_tid(session, callback.from_user.id)
     if not methods:
         await state.clear()
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
@@ -79,7 +119,7 @@ async def cb_wallet_setup(callback: CallbackQuery, lang: str, session_factory, s
         callback,
         "💳 " + t("wallet_setup_intro", lang)
         + "\n\n" + t("wallet_setup_pick_method", lang),
-        payment_method_keyboard(lang, methods, "wsetup"),
+        payment_method_keyboard(lang, methods, "wsetup", last),
     )
 
 
@@ -141,6 +181,7 @@ async def cb_deposit_start(callback: CallbackQuery, lang: str, session_factory, 
     await state.set_state(DepositStates.method)
     async with session_factory() as session:
         methods = await payments_svc.list_payment_methods(session)
+        last = await _last_method_for_tid(session, callback.from_user.id)
     if not methods:
         await state.clear()
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
@@ -148,7 +189,7 @@ async def cb_deposit_start(callback: CallbackQuery, lang: str, session_factory, 
     await answer_or_edit(
         callback,
         "⬇️ " + ("Choose a payment method:" if lang == "en" else "পেমেন্ট মাধ্যম বেছে নিন:"),
-        payment_method_keyboard(lang, methods, "dep"),
+        payment_method_keyboard(lang, methods, "dep", last),
     )
 
 
@@ -266,6 +307,7 @@ async def cb_withdraw_start(callback: CallbackQuery, lang: str, session_factory,
     await state.set_state(WithdrawStates.method)
     async with session_factory() as session:
         methods = await payments_svc.list_payment_methods(session)
+        last = await _last_method_for_tid(session, callback.from_user.id)
     if not methods:
         await state.clear()
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
@@ -273,7 +315,7 @@ async def cb_withdraw_start(callback: CallbackQuery, lang: str, session_factory,
     await answer_or_edit(
         callback,
         "⬆️ " + ("Choose a payment method:" if lang == "en" else "পেমেন্ট মাধ্যম বেছে নিন:"),
-        payment_method_keyboard(lang, methods, "wd"),
+        payment_method_keyboard(lang, methods, "wd", last),
     )
 
 

@@ -65,6 +65,7 @@ from app.services import ready_messages as ready_svc
 from app.services import reports as reports_svc
 from app.services import users as users_svc
 from app.services import wallet as wallet_svc
+from app.i18n import t
 from app.utils import mask_account, money_str, utcnow
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -84,6 +85,7 @@ MODULES = [
     ("Wallet", "/wallet", "👛"),
     ("Deposits", "/deposits", "⬇️"),
     ("Withdrawals", "/withdrawals", "⬆️"),
+    ("Payout Queue", "/payout-queue", "💸"),
     ("Payment Methods", "/payment-methods", "💳"),
     ("Products", "/products", "📦"),
     ("Pricing", "/pricing", "💰"),
@@ -136,6 +138,24 @@ def _waiting_str(value) -> str:
 
 def _waiting_24h_cutoff():
     return utcnow() - timedelta(hours=24)
+
+
+async def _duplicate_refs(session) -> set[str]:
+    """Payment references (TrxIDs) used on more than one record
+    (smart batch 2 #22): the same TrxID paying twice is the classic
+    double-spend fraud signal — flag it everywhere it appears."""
+    from collections import Counter  # noqa: PLC0415
+
+    refs = []
+    refs += [r for (r,) in (await session.execute(
+        select(DepositRequest.payment_reference)
+        .where(DepositRequest.payment_reference.is_not(None))
+    )).all()]
+    refs += [r for (r,) in (await session.execute(
+        select(Order.payment_reference)
+        .where(Order.payment_reference.is_not(None))
+    )).all()]
+    return {ref for ref, n in Counter(r for r in refs if r).items() if n > 1}
 
 
 def _table(title: str, columns: list[tuple[str, str]], rows: list[dict]) -> dict:
@@ -848,12 +868,15 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                        ("proof", "Proof"), ("created", "Created"), ("view", "View")],
             _order_rows(orders)), search="", error=error, status_code=status_code)
 
-    def _order_rows(orders, list_url: str = "/orders"):
+    def _order_rows(orders, list_url: str = "/orders", dup_refs: set | None = None):
         rows = []
         for o in orders:
             pending = o.status in ("pending", "under_review")
+            number = o.order_number
+            if dup_refs and o.payment_reference and o.payment_reference in dup_refs:
+                number = f"{number} ⚠️ DUP"
             rows.append({
-                "order_number": o.order_number, "kind": o.kind,
+                "order_number": number, "kind": o.kind,
                 "category": o.category or "—", "quantity": str(o.quantity),
                 "total": money_str(o.total_amount), "status": o.status,
                 "proof": "📷 yes" if o.payment_proof_path else "—",
@@ -873,6 +896,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             orders = await orders_svc.search_orders(
                 session, query=q or None, status=status or None, kind=kind or None, limit=100
             )
+            dup_refs = await _duplicate_refs(session)
         if waiting == "24h":
             cutoff = _waiting_24h_cutoff()
             orders = [o for o in orders
@@ -882,7 +906,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             "Orders", [("order_number", "Order"), ("kind", "Kind"), ("category", "Category"),
                        ("quantity", "Qty"), ("total", "Total BDT"), ("status", "Status"),
                        ("proof", "Proof"), ("created", "Created"), ("view", "View"),
-                       ("actions", "Actions")], _order_rows(orders, "/orders")), search=q,
+                       ("actions", "Actions")], _order_rows(orders, "/orders", dup_refs)), search=q,
             export_url="/orders/export",
             filter_chips=[
                 ("All", "/orders", status == "" and waiting == ""),
@@ -946,6 +970,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             # The same user's other orders (A-Z: what else they bought/sold).
             others = [o for o in await orders_svc.list_user_orders(session, user.id, limit=11)
                       if o.id != order.id][:10]
+            dup_refs = await _duplicate_refs(session)
         fields = [
             ("Order", order.order_number),
             ("User", f"@{user.username or user.telegram_id}"),
@@ -959,6 +984,9 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             ("Payout", money_str(order.payout_amount) if order.payout_amount is not None else "—"),
             ("Status", order.status),
             ("Payment ref", order.payment_reference or "—"),
+            ("⚠️ Duplicate TrxID",
+             "This TrxID was already used on another record — check before approving."
+             if order.payment_reference in dup_refs else "No — unique"),
             ("Payment proof", "📷 attached — see below" if order.payment_proof_path else "—"),
             ("Admin note", order.admin_note or "—"),
             ("Created", _fmt(order.created_at)),
@@ -1066,11 +1094,15 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         await _notify_user(
             order.user_id,
             f"❌ Your order {order_number} was rejected. Contact support for details.")
+        suspended = False
+        async with session_factory() as session:
+            suspended = await admin_svc.maybe_auto_suspend(session, order.user_id, tid)
+        extra = " — ⚠️ User auto-suspended (3 rejected payments)" if suspended else ""
         if back:
             return RedirectResponse(
-                _with_param(back, "msg", f"Order {order_number} rejected"), status_code=303)
+                _with_param(back, "msg", f"Order {order_number} rejected{extra}"), status_code=303)
         return RedirectResponse(
-            _with_param(f"/orders/{order_id_int}", "msg", f"Order {order_number} rejected"),
+            _with_param(f"/orders/{order_id_int}", "msg", f"Order {order_number} rejected{extra}"),
             status_code=303)
 
     @app.post("/orders/{order_id}/note")
@@ -1118,9 +1150,12 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 cutoff = _waiting_24h_cutoff()
                 rows_db = [r for r in rows_db
                            if r.status == "pending" and _as_aware(r.created_at) and _as_aware(r.created_at) < cutoff]
+            dup_refs = await _duplicate_refs(session)
             rows = [{
                 "id": r.id, "user_id": r.user_id, "amount": money_str(r.amount),
-                "reference": r.payment_reference or "—", "status": r.status,
+                "reference": (f"{r.payment_reference} ⚠️ DUP"
+                              if r.payment_reference in dup_refs else r.payment_reference or "—"),
+                "status": r.status,
                 "proof": "📷 yes" if r.payment_proof_path else "—",
                 "created": _fmt(r.created_at), "url": f"/deposits/{r.id}",
                 **_list_action_buttons(
@@ -1151,10 +1186,14 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 raise HTTPException(404, "not found")
             method = await session.get(PaymentMethod, dep.payment_method_id)
             user = await session.get(User, dep.user_id)
+            dup_refs = await _duplicate_refs(session)
         fields = [("ID", dep.id), ("User ID", dep.user_id),
                   ("Method", method.name if method else "—"),
                   ("Amount", f"{money_str(dep.amount)} BDT"),
                   ("Reference", dep.payment_reference or "—"),
+                  ("⚠️ Duplicate TrxID",
+                   "This TrxID was already used on another record — check before approving."
+                   if dep.payment_reference in dup_refs else "No — unique"),
                   ("Payment proof", "📷 attached — see below" if dep.payment_proof_path else "—"),
                   ("Status", dep.status), ("Created", _fmt(dep.created_at))]
         actions = [("👤 User profile", f"/users/{dep.user_id}", False),
@@ -1209,10 +1248,14 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await deposit_detail(request, dep_id, error=str(exc))
         await _notify_user(dep.user_id, "❌ Your deposit request was rejected.")
+        suspended = False
+        async with session_factory() as session:
+            suspended = await admin_svc.maybe_auto_suspend(session, dep.user_id, tid)
+        extra = " — ⚠️ User auto-suspended (3 rejected payments)" if suspended else ""
         if back:
-            return RedirectResponse(_with_param(back, "msg", f"Deposit #{dep_id} rejected"), status_code=303)
+            return RedirectResponse(_with_param(back, "msg", f"Deposit #{dep_id} rejected{extra}"), status_code=303)
         return RedirectResponse(
-            _with_param(f"/deposits/{dep_id}", "msg", f"Deposit #{dep_id} rejected"),
+            _with_param(f"/deposits/{dep_id}", "msg", f"Deposit #{dep_id} rejected{extra}"),
             status_code=303)
 
     @app.get("/withdrawals", response_class=HTMLResponse)
@@ -1248,6 +1291,47 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 ("✅ Approved", "/withdrawals?status=approved", status == "approved"),
                 ("❌ Rejected", "/withdrawals?status=rejected", status == "rejected"),
             ])
+
+    @app.get("/payout-queue", response_class=HTMLResponse)
+    async def payout_queue(request: Request):
+        """Payout queue (smart batch 2 #21 + #24): every pending
+        withdrawal on ONE screen — full account numbers (the admin
+        needs them to send the money), oldest first, with a Copy-all
+        button for tonight's payout list. Approve only AFTER sending
+        the money by hand — the bot never sends money itself."""
+        await admin_tid(request)
+        async with session_factory() as session:
+            rows_db = (await session.execute(
+                select(WithdrawalRequest).where(WithdrawalRequest.status == "pending")
+                .order_by(WithdrawalRequest.id.asc())
+            )).scalars().all()
+            rows = []
+            lines = []
+            for r in rows_db:
+                user = await session.get(User, r.user_id)
+                method = await session.get(PaymentMethod, r.payment_method_id)
+                name = f"@{user.username or user.telegram_id}" if user else f"#{r.user_id}"
+                rows.append({
+                    "user": name, "amount": money_str(r.amount),
+                    "method": method.name if method else "—",
+                    "account": r.account_number or "—",
+                    "waiting": _waiting_str(r.created_at),
+                    "url": f"/withdrawals/{r.id}",
+                    **_list_action_buttons(
+                        f"/withdrawals/{r.id}/approve",
+                        f"/withdrawals/{r.id}/reject",
+                        "/payout-queue"),
+                })
+                lines.append(
+                    f"{name} • {money_str(r.amount)} BDT • "
+                    f"{method.name if method else '—'} • {r.account_number or '—'}")
+        return render(request, "table.html", **_table(
+            "Payout Queue — tonight's payouts", [
+                ("user", "User"), ("amount", "Amount BDT"), ("method", "Method"),
+                ("account", "Account (full)"), ("waiting", "⏳ Waiting"),
+                ("actions", "Actions")], rows),
+            copy_text="\n".join(lines) if lines else None,
+            export_url="/withdrawals/export")
 
     @app.get("/withdrawals/{wd_id}", response_class=HTMLResponse)
     async def withdrawal_detail(request: Request, wd_id: int, error: str | None = None):
@@ -1291,12 +1375,19 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 user = await session.get(User, wd.user_id)
                 buyer_name = (user.first_name or user.username) if user else None
                 buyer_tid = user.telegram_id if user else None
+                user_lang = user.language if user else "en"
+                # Low-balance alert (smart batch 2 #25): the withdrawal
+                # just took money out — warn the user under 100 BDT.
+                summary = await wallet_svc.wallet_summary(session, wd.user_id)
+                low_balance = summary["available"] < Decimal("100")
         except (ValueError, AlreadyProcessedError) as exc:
             if back:
                 return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await withdrawal_detail(request, wd_id, error=str(exc))
         await _notify_user(
             wd.user_id, f"✅ Your withdrawal of {money_str(wd.amount)} BDT was approved!")
+        if low_balance:
+            await _notify_user(wd.user_id, t("low_balance", user_lang))
         await group_posts_svc.post_payment_success(
             bot, kind="withdrawal", ref=f"#{wd_id}",
             amount=wd.amount, method_name=method_name,
@@ -1321,10 +1412,14 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await withdrawal_detail(request, wd_id, error=str(exc))
         await _notify_user(wd.user_id, "❌ Your withdrawal request was rejected.")
+        suspended = False
+        async with session_factory() as session:
+            suspended = await admin_svc.maybe_auto_suspend(session, wd.user_id, tid)
+        extra = " — ⚠️ User auto-suspended (3 rejected payments)" if suspended else ""
         if back:
-            return RedirectResponse(_with_param(back, "msg", f"Withdrawal #{wd_id} rejected"), status_code=303)
+            return RedirectResponse(_with_param(back, "msg", f"Withdrawal #{wd_id} rejected{extra}"), status_code=303)
         return RedirectResponse(
-            _with_param(f"/withdrawals/{wd_id}", "msg", f"Withdrawal #{wd_id} rejected"),
+            _with_param(f"/withdrawals/{wd_id}", "msg", f"Withdrawal #{wd_id} rejected{extra}"),
             status_code=303)
 
     # ---------------------------------------------------------------- free accounts
@@ -2138,10 +2233,30 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             settings_rows = (await session.execute(
                 select(SystemSetting).order_by(SystemSetting.key)
             )).scalars().all()
+            fee = await admin_svc.get_fee(session)
         fields = [(s.key, s.value) for s in settings_rows]
         return render(request, "detail.html", title="System Settings",
                       fields=fields, actions=[],
+                      fee_form={"action": "/system/fee", "value": str(fee)},
                       toggle_maintenance=True)
+
+    @app.post("/system/fee")
+    async def system_fee(request: Request, fee_bdt: str = Form("0")):
+        """Transaction fee in BDT (smart batch 2 #26). 0 = no fee.
+        The bot shows and applies it on buy/sell confirms."""
+        tid = await require_perm(request, "system.manage")
+        from app.utils import to_decimal  # noqa: PLC0415
+
+        try:
+            fee = to_decimal(fee_bdt)
+        except Exception:
+            return RedirectResponse("/system", status_code=303)
+        if fee < 0:
+            fee = Decimal("0")
+        async with session_factory() as session:
+            await admin_svc.set_setting(session, "fee_bdt", str(fee), "Transaction fee in BDT")
+            await admin_svc.audit(session, tid, "system.fee", f"fee_bdt={fee}")
+        return RedirectResponse("/system", status_code=303)
 
     @app.post("/system/maintenance")
     async def system_maintenance(request: Request, value: str = Form(...)):

@@ -6,6 +6,8 @@ which refuse double-processing. Users are notified of decisions.
 """
 from __future__ import annotations
 
+from decimal import Decimal
+
 from aiogram import F, Router
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
@@ -261,6 +263,10 @@ async def cb_admin_order_reject(callback: CallbackQuery, lang: str, session_fact
         return
     await _notify(callback.bot, user.telegram_id,
                   f"❌ Your order {order.order_number} was rejected. Contact support for details.")
+    async with session_factory() as session:
+        if await admin_svc.maybe_auto_suspend(session, order.user_id, callback.from_user.id):
+            await callback.answer("Rejected — user auto-suspended (3 rejected payments)", show_alert=True)
+            return
     await callback.answer("Rejected")
     await cb_admin_orders(callback, lang, session_factory)
 
@@ -343,6 +349,10 @@ async def cb_admin_deposit_reject(callback: CallbackQuery, lang: str, session_fa
         await callback.answer(str(exc), show_alert=True)
         return
     await _notify(callback.bot, user.telegram_id, "❌ Your deposit request was rejected.")
+    async with session_factory() as session:
+        if await admin_svc.maybe_auto_suspend(session, dep.user_id, callback.from_user.id):
+            await callback.answer("Rejected — user auto-suspended (3 rejected payments)", show_alert=True)
+            return
     await callback.answer("Rejected")
     await cb_admin_deposits(callback, lang, session_factory)
 
@@ -531,11 +541,15 @@ async def cb_admin_withdrawal_approve(callback: CallbackQuery, lang: str, sessio
             user = await session.get(User, wd.user_id)
             method = await session.get(PaymentMethod, wd.payment_method_id)
             method_name = method.name if method else None
+            summary = await wallet_svc.wallet_summary(session, wd.user_id)
+            low_balance = summary["available"] < Decimal("100")
     except (ValidationError, AlreadyProcessedError) as exc:
         await callback.answer(str(exc), show_alert=True)
         return
     await _notify(callback.bot, user.telegram_id,
                   f"✅ Your withdrawal of {money_str(wd.amount)} BDT was approved!")
+    if low_balance:
+        await _notify(callback.bot, user.telegram_id, t("low_balance", user.language or "en"))
     await group_posts_svc.post_payment_success(
         callback.bot, kind="withdrawal", ref=f"#{wd.id}",
         amount=wd.amount, method_name=method_name,
@@ -561,6 +575,10 @@ async def cb_admin_withdrawal_reject(callback: CallbackQuery, lang: str, session
         await callback.answer(str(exc), show_alert=True)
         return
     await _notify(callback.bot, user.telegram_id, "❌ Your withdrawal request was rejected.")
+    async with session_factory() as session:
+        if await admin_svc.maybe_auto_suspend(session, wd.user_id, callback.from_user.id):
+            await callback.answer("Rejected — user auto-suspended (3 rejected payments)", show_alert=True)
+            return
     await callback.answer("Rejected")
     await cb_admin_withdrawals(callback, lang, session_factory)
 

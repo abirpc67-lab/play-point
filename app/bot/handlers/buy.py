@@ -14,6 +14,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
+from app.bot.handlers.wallet import last_method_id as wallet_last_method
 from app.bot.handlers.common import (
     answer_or_edit,
     notify_admins_with_photo,
@@ -32,6 +33,7 @@ from app.bot.keyboards import (
 from app.i18n import t
 from app.models import Category, Order, PaymentMethod, Product
 from app.security import ValidationError
+from app.services import admin as admin_svc
 from app.services import orders as orders_svc
 from app.services import payments as payments_svc
 from app.services import products as products_svc
@@ -123,7 +125,7 @@ async def cb_buy_package(
 
 
 @router.message(BuyStates.quantity)
-async def buy_quantity(message: Message, lang: str, state: FSMContext, session_factory):
+async def buy_quantity(message: Message, db_user, lang: str, state: FSMContext, session_factory):
     data = await state.get_data()
     quantity = is_valid_quantity(message.text or "")
     if quantity is None:
@@ -138,15 +140,21 @@ async def buy_quantity(message: Message, lang: str, state: FSMContext, session_f
     await state.set_state(BuyStates.method)
     async with session_factory() as session:
         methods = await payments_svc.list_payment_methods(session)
+        fee = await admin_svc.get_fee(session)
+        last = await wallet_last_method(session, db_user.id)
     if not methods:
         await state.clear()
         await message.answer(t("not_configured", lang), reply_markup=home_keyboard(lang))
         return
     total = quantity * Decimal(data["unit_price"])
+    await state.update_data(fee=str(fee))
+    total_text = f"💰 Total: {money_str(total)} BDT"
+    if fee > 0:
+        total_text += f"\n🧾 Fee: {money_str(fee)} BDT\n💰 To pay: {money_str(total + fee)} BDT"
     await message.answer(
-        f"💰 Total: {money_str(total)} BDT\n\n"
+        total_text + "\n\n"
         + ("Choose a payment method:" if lang == "en" else "পেমেন্ট মাধ্যম বেছে নিন:"),
-        reply_markup=payment_method_keyboard(lang, methods, "buy"),
+        reply_markup=payment_method_keyboard(lang, methods, "buy", last),
     )
 
 
@@ -210,11 +218,15 @@ async def buy_screenshot(message: Message, lang: str, state: FSMContext):
         return
     await state.update_data(proof_tmp=str(tmp_path))
     total = Decimal(data["quantity"]) * Decimal(data["unit_price"])
+    fee = Decimal(data.get("fee", "0") or "0")
+    summary = t(
+        "order_summary", lang,
+        quantity=data["quantity"], total=money_str(total + fee), reference=data["reference"],
+    )
+    if fee > 0:
+        summary += f"\n🧾 Fee: {money_str(fee)} BDT"
     await message.answer(
-        t(
-            "order_summary", lang,
-            quantity=data["quantity"], total=money_str(total), reference=data["reference"],
-        ),
+        summary,
         reply_markup=confirm_cancel_keyboard(lang, "buy:confirm"),
     )
 
@@ -232,6 +244,7 @@ async def cb_buy_confirm(
         await answer_or_edit(callback, t("session_expired", lang), home_keyboard(lang))
         return
     product_name = "—"
+    fee = Decimal(data.get("fee", "0") or "0")
     try:
         async with session_factory() as session:
             order = await orders_svc.create_buy_order(
@@ -240,6 +253,7 @@ async def cb_buy_confirm(
                 quantity=Decimal(data["quantity"]),
                 payment_method_id=int(data["method_id"]),
                 payment_reference=data["reference"],
+                fee=fee,
             )
             product = await session.get(Product, int(data["product_id"]))
             if product is not None:

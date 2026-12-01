@@ -27,6 +27,7 @@ from app.bot.keyboards import (
 from app.i18n import t
 from app.models import Product, SupportTicket
 from app.security import ValidationError
+from app.services import admin as admin_svc
 from app.services import orders as orders_svc
 from app.services import products as products_svc
 from app.utils import is_valid_quantity, money_str, qty_str
@@ -222,14 +223,23 @@ async def cb_sell_product(
         # round wrong (850/600 = 1.4166...).
         quantity = price.min_qty
         payout = price.sell_rate
-        await state.update_data(quantity=str(quantity), payout=str(payout))
+        fee = Decimal("0")
+        async with session_factory() as session:
+            fee = await admin_svc.get_fee(session)
+        payout_shown = max(Decimal("0"), payout - fee)
+        await state.update_data(quantity=str(quantity), payout=str(payout), fee=str(fee))
         emoji = {"star": "⭐", "coupon": "🏷️", "playpass_offer": "🎮"}.get(
             product.kind, "🪙",
         )
+        package_text = (
+            f"{emoji} {product.name}\n"
+            + t("sell_estimated_package", lang, payout=money_str(payout_shown))
+        )
+        if fee > 0:
+            package_text += f"\n🧾 Fee: {money_str(fee)} BDT"
         await answer_or_edit(
             callback,
-            f"{emoji} {product.name}\n"
-            + t("sell_estimated_package", lang, payout=money_str(payout)),
+            package_text,
             confirm_cancel_keyboard(lang, "sell:confirm"),
         )
         return
@@ -243,7 +253,7 @@ async def cb_sell_product(
 
 
 @router.message(SellStates.quantity)
-async def sell_quantity(message: Message, lang: str, state: FSMContext):
+async def sell_quantity(message: Message, lang: str, state: FSMContext, session_factory):
     data = await state.get_data()
     quantity = is_valid_quantity(message.text or "")
     if quantity is None:
@@ -255,9 +265,16 @@ async def sell_quantity(message: Message, lang: str, state: FSMContext):
         )
         return
     payout = quantity * Decimal(data["rate"])
-    await state.update_data(quantity=str(quantity), payout=str(payout))
+    fee = Decimal("0")
+    async with session_factory() as session:
+        fee = await admin_svc.get_fee(session)
+    payout_shown = max(Decimal("0"), payout - fee)
+    await state.update_data(quantity=str(quantity), payout=str(payout), fee=str(fee))
+    estimated = t("sell_estimated", lang, payout=money_str(payout_shown), rate=money_str(Decimal(data["rate"])))
+    if fee > 0:
+        estimated += f"\n🧾 Fee: {money_str(fee)} BDT"
     await message.answer(
-        t("sell_estimated", lang, payout=money_str(payout), rate=money_str(Decimal(data["rate"]))),
+        estimated,
         reply_markup=confirm_cancel_keyboard(lang, "sell:confirm"),
     )
 
@@ -329,17 +346,18 @@ async def cb_sell_confirm(
         return
     kind = data.get("kind", "sell")
     product_name = data.get("category", "—")
+    fee = Decimal(data.get("fee", "0") or "0")
     try:
         async with session_factory() as session:
             if kind == "quick_sell":
                 order = await orders_svc.create_quick_sell(
                     session, db_user, data["category"], Decimal(data["quantity"]),
-                    product_id=int(data["product_id"]),
+                    product_id=int(data["product_id"]), fee=fee,
                 )
             else:
                 order = await orders_svc.create_sell_order(
                     session, db_user, data["category"], Decimal(data["quantity"]),
-                    product_id=int(data["product_id"]),
+                    product_id=int(data["product_id"]), fee=fee,
                 )
             product = await session.get(Product, int(data["product_id"]))
             if product is not None:

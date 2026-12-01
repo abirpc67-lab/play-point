@@ -18,6 +18,9 @@
   {% if export_url %}
   <a class="btn btn-ghost btn-sm" href="{{ export_url }}">⬇️ Export CSV</a>
   {% endif %}
+  {% if copy_text %}
+  <button type="button" class="copy-btn" data-copy="{{ copy_text }}">📋 Copy all</button>
+  {% endif %}
 </div>
 {% endif %}
 {% if search is defined %}

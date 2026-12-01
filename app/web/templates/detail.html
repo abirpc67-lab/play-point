@@ -33,6 +33,13 @@
 {% if copy_text %}
 <p><button type="button" class="copy-btn" data-copy="{{ copy_text }}" title="Copy summary">📋 Copy summary</button></p>
 {% endif %}
+{% if fee_form %}
+<h2>🧾 Transaction fee · লেনদেন ফি</h2>
+<form method="post" action="{{ fee_form.action }}" class="form">
+  <label>Fee in BDT (0 = no fee) — shown and applied on buy/sell confirms<input type="text" name="fee_bdt" value="{{ fee_form.value }}"></label>
+  <button type="submit">💾 Save fee</button>
+</form>
+{% endif %}
 {% if note_form %}
 <h2>📝 Admin note · অ্যাডমিন নোট</h2>
 <form method="post" action="{{ note_form.action }}" class="form">

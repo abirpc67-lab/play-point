@@ -70,6 +70,7 @@ async def create_buy_order(
     session, user: User, product_id: int, quantity, payment_method_id: int,
     payment_reference: str, coupon_code: str | None = None,
     payment_proof_path: str | None = None,
+    fee: Decimal = Decimal("0"),
 ) -> Order:
     await require_active(user)
     quantity = to_decimal(quantity)
@@ -84,6 +85,11 @@ async def create_buy_order(
         raise DuplicateOrderError("you already have a pending buy order like this")
 
     total = (quantity * price.buy_price).quantize(Decimal("0.0001"))
+    # Transaction fee (smart batch 2 #26): added to what the buyer pays,
+    # 0 by default so existing behaviour is unchanged.
+    fee = to_decimal(fee or 0)
+    if fee > 0:
+        total = (total + fee).quantize(Decimal("0.0001"))
     order = Order(
         order_number=generate_order_number(),
         user_id=user.id,
@@ -120,6 +126,7 @@ async def create_buy_order(
 async def _create_sell(
     session, user: User, category: str, quantity, kind: str,
     product_id: int | None = None,
+    fee: Decimal = Decimal("0"),
 ) -> Order:
     await require_active(user)
     if category not in SELL_CATEGORIES:
@@ -157,6 +164,11 @@ async def _create_sell(
         payout = price.sell_rate.quantize(Decimal("0.0001"))
     else:
         payout = (quantity * price.sell_rate).quantize(Decimal("0.0001"))
+    # Transaction fee (smart batch 2 #26): deducted from the payout,
+    # never below zero; 0 by default.
+    fee = to_decimal(fee or 0)
+    if fee > 0:
+        payout = max(Decimal("0"), (payout - fee).quantize(Decimal("0.0001")))
     order = Order(
         order_number=generate_order_number(),
         user_id=user.id,
@@ -193,14 +205,16 @@ async def _create_sell(
 
 async def create_sell_order(
     session, user: User, category: str, quantity, product_id: int | None = None,
+    fee: Decimal = Decimal("0"),
 ) -> Order:
-    return await _create_sell(session, user, category, quantity, "sell", product_id)
+    return await _create_sell(session, user, category, quantity, "sell", product_id, fee=fee)
 
 
 async def create_quick_sell(
     session, user: User, category: str, quantity, product_id: int | None = None,
+    fee: Decimal = Decimal("0"),
 ) -> Order:
-    return await _create_sell(session, user, category, quantity, "quick_sell", product_id)
+    return await _create_sell(session, user, category, quantity, "quick_sell", product_id, fee=fee)
 
 
 async def set_order_status(

@@ -146,3 +146,72 @@ async def test_search_orders(session):
     assert found == []
     mine = await orders_svc.list_user_orders(session, user.id)
     assert len(mine) == 1
+
+
+async def test_fee_added_to_buy_and_deducted_from_sell(session):
+    """Smart batch 2 #26: a transaction fee (default 0) is added to
+    what the buyer pays and deducted from the seller's payout."""
+    from app.services import admin as admin_svc  # noqa: PLC0415
+
+    await admin_svc.set_setting(session, "fee_bdt", "5", "test fee")
+    user = await make_user(session, 401)
+    buy_product = await make_buy_product(session, "100 Points", "10.00")
+    method = await make_method(session)
+    buy = await orders_svc.create_buy_order(
+        session, user, buy_product.id, "5", method.id, "PAYREF-FEE",
+        fee=Decimal("5"),
+    )
+    assert buy.total_amount == Decimal("55.00")
+    sell_product = await make_sell_product(session, "play_credit", "8.00")
+    sell = await orders_svc.create_sell_order(
+        session, user, "play_credit", "10", product_id=sell_product.id,
+        fee=Decimal("5"),
+    )
+    assert sell.payout_amount == Decimal("75.00")
+
+
+async def test_last_method_id_prefers_newest(session):
+    """Smart batch 2 #27: the last used payment method is the newest
+    deposit or withdrawal, whichever came last."""
+    from app.bot.handlers.wallet import last_method_id  # noqa: PLC0415
+    from app.services import payments as payments_svc  # noqa: PLC0415
+
+    user = await make_user(session, 402)
+    method_a = await make_method(session, name="bKash")
+    method_b = await make_method(session, name="Nagad", number="01811111111")
+    await payments_svc.create_deposit_request(
+        session, user, method_a.id, "100.00", "TXN-A1")
+    assert await last_method_id(session, user.id) == method_a.id
+    from app.services import wallet as wallet_svc  # noqa: PLC0415
+
+    dep = await payments_svc.create_deposit_request(
+        session, user, method_a.id, "100.00", "TXN-A0")
+    await wallet_svc.approve_deposit(session, dep.id, 8502501681)
+    await payments_svc.create_withdrawal_request(
+        session, user, method_b.id, "10.00", "01811111111")
+    assert await last_method_id(session, user.id) == method_b.id
+    await payments_svc.create_deposit_request(
+        session, user, method_a.id, "50.00", "TXN-A2")
+    assert await last_method_id(session, user.id) == method_a.id
+
+
+async def test_auto_suspend_after_three_rejected_payments(session):
+    """Smart batch 2 #23: 3 rejected payments auto-suspend the user;
+    2 do not."""
+    from app.services import admin as admin_svc  # noqa: PLC0415
+    from app.services import payments as payments_svc  # noqa: PLC0415
+    from app.services import wallet as wallet_svc  # noqa: PLC0415
+
+    user = await make_user(session, 403)
+    method = await make_method(session)
+    for ref in ("TXN-R1", "TXN-R2"):
+        dep = await payments_svc.create_deposit_request(
+            session, user, method.id, "100.00", ref)
+        await wallet_svc.reject_deposit(session, dep.id, 8502501681)
+        assert await admin_svc.maybe_auto_suspend(session, user.id, 8502501681) is False
+    dep = await payments_svc.create_deposit_request(
+        session, user, method.id, "100.00", "TXN-R3")
+    await wallet_svc.reject_deposit(session, dep.id, 8502501681)
+    assert await admin_svc.maybe_auto_suspend(session, user.id, 8502501681) is True
+    await session.refresh(user)
+    assert user.status == "suspended"
