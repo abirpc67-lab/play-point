@@ -361,3 +361,19 @@ async def test_low_stock_alert_on_overview(tmp_path):
         assert "out of stock" in resp.text
     finally:
         await eng.dispose()
+
+
+async def test_price_history_link_in_sidebar(tmp_path):
+    """Regression: every MODULES entry must appear in the sidebar.
+    Price History was in MODULES but missing from base.html's
+    hardcoded nav_groups, so the page existed but had no menu link
+    (caught by a live dashboard check 1 Dec 16:43)."""
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        resp = client.get("/")
+        assert resp.status_code == 200, resp.text
+        assert 'href="/price-history"' in resp.text
+        assert "Price History" in resp.text
+    finally:
+        await eng.dispose()
