@@ -150,6 +150,11 @@ class MessageLogMiddleware(BaseMiddleware):
     happens BEFORE the handler runs, so the inbox shows the message
     even if handling fails — and logging never breaks handling: any
     error here is swallowed.
+
+    Since 1 Dec 2026 (live session view) it also runs on callback
+    queries: every button tap in a private chat is logged as a
+    kind='tap' row ("👆 Tapped: {button text}"), so the dashboard
+    reads like watching the user use the bot live.
     """
 
     def __init__(self, session_factory):
@@ -164,7 +169,45 @@ class MessageLogMiddleware(BaseMiddleware):
     ) -> Any:
         if isinstance(event, Message):
             await self._log(event, data)
+        elif isinstance(event, CallbackQuery):
+            await self._log_tap(event, data)
         return await handler(event, data)
+
+    async def _log_tap(self, event: CallbackQuery, data: dict[str, Any]) -> None:
+        try:
+            if event.data is None:
+                return
+            message = event.message
+            if message is None or message.chat.type != "private":
+                return
+            user = event.from_user
+            if user is None or user.is_bot:
+                return
+            label = self._button_label(message, event.data) or event.data[:40]
+            async with self.session_factory() as session:
+                db_user = data.get("db_user")
+                if db_user is None:
+                    db_user, _ = await users_svc.get_or_create_user(
+                        session, telegram_id=user.id, username=user.username,
+                        first_name=user.first_name,
+                        default_language=get_settings().default_language,
+                    )
+                await messages_svc.log_tap(session, db_user, label)
+        except Exception:  # noqa: BLE001 — inbox logging never breaks the bot
+            logger.exception("failed to log button tap for inbox")
+
+    @staticmethod
+    def _button_label(message: Message, callback_data: str) -> str | None:
+        """The text of the inline button whose callback_data was tapped,
+        or None when the keyboard is gone / has no such button."""
+        markup = getattr(message, "reply_markup", None)
+        if markup is None:
+            return None
+        for row in getattr(markup, "inline_keyboard", []) or []:
+            for button in row:
+                if getattr(button, "callback_data", None) == callback_data:
+                    return button.text
+        return None
 
     async def _log(self, event: Message, data: dict[str, Any]) -> None:
         try:

@@ -12,6 +12,7 @@ from aiogram.enums import ParseMode
 from aiogram.types import ErrorEvent
 
 from app.bot.handlers import register_all
+from app.bot.logging_bot import LoggingBot
 from app.bot.middlewares import MessageLogMiddleware, UserMiddleware
 from app.config import Settings
 
@@ -28,6 +29,8 @@ def create_dispatcher(session_factory, settings: Settings) -> Dispatcher:
     # Live inbox: log every private DM (registered after UserMiddleware,
     # so data['db_user'] is already set when it runs).
     dp.message.outer_middleware(MessageLogMiddleware(session_factory))
+    # Live session view: log button taps the same way (kind='tap').
+    dp.callback_query.outer_middleware(MessageLogMiddleware(session_factory))
     register_all(dp)
 
     @dp.errors()
@@ -41,7 +44,7 @@ def create_dispatcher(session_factory, settings: Settings) -> Dispatcher:
     return dp
 
 
-def create_bot(settings: Settings) -> Bot:
+def create_bot(settings: Settings, session_factory=None) -> Bot:
     # The Muse VM reaches the internet only through an egress proxy, and
     # aiohttp does not read proxy env vars on its own — without this the
     # bot cannot reach api.telegram.org from the VM. On the owner's PC
@@ -49,8 +52,12 @@ def create_bot(settings: Settings) -> Bot:
     # The proxy URL is never logged.
     proxy = os.getenv("HTTPS_PROXY") or os.getenv("HTTP_PROXY")
     session = AiohttpSession(proxy=proxy) if proxy else None
-    return Bot(
+    # LoggingBot records the bot's own private replies for the live
+    # session view (dashboard /messages); with no session_factory it
+    # behaves exactly like a plain Bot.
+    return LoggingBot(
         token=settings.bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
         session=session,
+        session_factory=session_factory,
     )

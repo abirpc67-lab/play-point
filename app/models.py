@@ -632,8 +632,12 @@ class UserMessage(Base, TimestampMixin):
     visible LIVE on the dashboard, full history).
 
     Only private chats are logged — group messages never land here.
-    ``direction`` is 'in' (user -> bot) or 'out' (bot -> user);
-    v1 records incoming messages only. ``is_read`` flips when an
+    ``direction`` is 'in' (user -> bot) or 'out' (bot -> user).
+    ``kind`` is what the row actually is: 'user' (a typed message),
+    'tap' (a button tap — "👆 Tapped: …"), or 'bot' (a bot reply).
+    v1 recorded incoming messages only; since 1 Dec 20:37 the live
+    session view also records taps and bot replies, so the dashboard
+    reads like watching the user use the bot. ``is_read`` flips when an
     admin opens the conversation, so the inbox can show unread counts.
     """
     __tablename__ = "user_messages"
@@ -642,6 +646,7 @@ class UserMessage(Base, TimestampMixin):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     telegram_id: Mapped[int] = mapped_column(Integer, nullable=False)
     direction: Mapped[str] = mapped_column(String(8), default="in", nullable=False)
+    kind: Mapped[str] = mapped_column(String(8), default="user", nullable=False)
     text: Mapped[str] = mapped_column(Text, default="", nullable=False)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 

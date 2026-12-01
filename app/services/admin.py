@@ -205,30 +205,6 @@ async def get_fee(session) -> "Decimal":
         return Decimal("0")
 
 
-async def maybe_auto_suspend(session, user_id: int, reviewer_tid: int) -> bool:
-    """Smart batch 2 #23: 3 rejected payments (deposit / withdrawal /
-    order) → auto-suspend the user and log it. Returns True when the
-    user was suspended by this call. Free-account rejects are NOT
-    payments and never count."""
-    from app.services import users as users_svc  # noqa: PLC0415
-
-    rejected = 0
-    for model in (DepositRequest, WithdrawalRequest, Order):
-        rejected += (await session.execute(
-            select(func.count()).select_from(model).where(
-                model.user_id == user_id, model.status == "rejected")
-        )).scalar_one()
-    if rejected < 3:
-        return False
-    user = await session.get(User, user_id)
-    if user is None or user.status != "active":
-        return False
-    await users_svc.suspend_user(session, user_id, "auto: 3 rejected payments")
-    await audit(session, reviewer_tid, "user.auto_suspend",
-                f"user={user_id} rejected_payments={rejected}")
-    return True
-
-
 async def set_setting(session, key: str, value: str, description: str = "") -> None:
     result = await session.execute(
         select(SystemSetting).where(SystemSetting.key == key)

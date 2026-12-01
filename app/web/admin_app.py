@@ -981,8 +981,8 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             if msgs:
                 await messages_svc.mark_read(session, user_id)
         return {"messages": [{
-            "id": m.id, "direction": m.direction, "text": m.text,
-            "time": _fmt(m.created_at),
+            "id": m.id, "direction": m.direction, "kind": m.kind,
+            "text": m.text, "time": _fmt(m.created_at),
         } for m in msgs]}
 
     @app.get("/messages/{user_id}", response_class=HTMLResponse)
@@ -1001,8 +1001,8 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             title=f"Chat · @{user.username or user.telegram_id}",
             user=user,
             messages=[{
-                "id": m.id, "direction": m.direction, "text": m.text,
-                "time": _fmt(m.created_at),
+                "id": m.id, "direction": m.direction, "kind": m.kind,
+                "text": m.text, "time": _fmt(m.created_at),
             } for m in msgs],
             last_id=msgs[-1].id if msgs else 0,
         )
@@ -1265,15 +1265,11 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         await _notify_user(
             order.user_id,
             f"❌ Your order {order_number} was rejected. Contact support for details.")
-        suspended = False
-        async with session_factory() as session:
-            suspended = await admin_svc.maybe_auto_suspend(session, order.user_id, tid)
-        extra = " — ⚠️ User auto-suspended (3 rejected payments)" if suspended else ""
         if back:
             return RedirectResponse(
-                _with_param(back, "msg", f"Order {order_number} rejected{extra}"), status_code=303)
+                _with_param(back, "msg", f"Order {order_number} rejected"), status_code=303)
         return RedirectResponse(
-            _with_param(f"/orders/{order_id_int}", "msg", f"Order {order_number} rejected{extra}"),
+            _with_param(f"/orders/{order_id_int}", "msg", f"Order {order_number} rejected"),
             status_code=303)
 
     @app.post("/orders/{order_id}/note")
@@ -1419,14 +1415,10 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await deposit_detail(request, dep_id, error=str(exc))
         await _notify_user(dep.user_id, "❌ Your deposit request was rejected.")
-        suspended = False
-        async with session_factory() as session:
-            suspended = await admin_svc.maybe_auto_suspend(session, dep.user_id, tid)
-        extra = " — ⚠️ User auto-suspended (3 rejected payments)" if suspended else ""
         if back:
-            return RedirectResponse(_with_param(back, "msg", f"Deposit #{dep_id} rejected{extra}"), status_code=303)
+            return RedirectResponse(_with_param(back, "msg", f"Deposit #{dep_id} rejected"), status_code=303)
         return RedirectResponse(
-            _with_param(f"/deposits/{dep_id}", "msg", f"Deposit #{dep_id} rejected{extra}"),
+            _with_param(f"/deposits/{dep_id}", "msg", f"Deposit #{dep_id} rejected"),
             status_code=303)
 
     @app.get("/withdrawals", response_class=HTMLResponse)
@@ -1583,14 +1575,10 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await withdrawal_detail(request, wd_id, error=str(exc))
         await _notify_user(wd.user_id, "❌ Your withdrawal request was rejected.")
-        suspended = False
-        async with session_factory() as session:
-            suspended = await admin_svc.maybe_auto_suspend(session, wd.user_id, tid)
-        extra = " — ⚠️ User auto-suspended (3 rejected payments)" if suspended else ""
         if back:
-            return RedirectResponse(_with_param(back, "msg", f"Withdrawal #{wd_id} rejected{extra}"), status_code=303)
+            return RedirectResponse(_with_param(back, "msg", f"Withdrawal #{wd_id} rejected"), status_code=303)
         return RedirectResponse(
-            _with_param(f"/withdrawals/{wd_id}", "msg", f"Withdrawal #{wd_id} rejected{extra}"),
+            _with_param(f"/withdrawals/{wd_id}", "msg", f"Withdrawal #{wd_id} rejected"),
             status_code=303)
 
     # ---------------------------------------------------------------- free accounts
@@ -1885,10 +1873,11 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 "buy_price": money_str(price.buy_price) if price and price.buy_price is not None else "not set",
                 "sell_rate": money_str(price.sell_rate) if price and price.sell_rate is not None else "not set",
                 "active": "yes" if p.is_active else "no",
+                "edit_url": f"/pricing?product={p.id}",
             })
         return render(request, "table.html", **_table(
             "Products", [("name", "Product"), ("kind", "Kind"), ("buy_price", "Buy price BDT"),
-                         ("sell_rate", "Sell rate BDT"), ("active", "Active")], rows),
+                         ("sell_rate", "Sell rate BDT"), ("active", "Active"), ("edit", "Edit")], rows),
             error=error,
             add_form="/products/add",
             add_fields=[("name", "Product name"), ("kind", "Kind (buy / play_credit / gpc)"),
@@ -1932,27 +1921,37 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         return RedirectResponse("/products", status_code=303)
 
     @app.get("/pricing", response_class=HTMLResponse)
-    async def pricing_page(request: Request, error: str | None = None):
+    async def pricing_page(request: Request, error: str | None = None, product: str | None = None):
+        # ?product={id} (from the Products page ✏️ Edit link) preselects
+        # that product in the price form and highlights its row.
+        try:
+            highlight_id = int(product) if product else None
+        except ValueError:
+            highlight_id = None
         await admin_tid(request)
         async with session_factory() as session:
             prices = (await session.execute(select(ProductPrice).order_by(ProductPrice.id.desc()).limit(100))).scalars().all()
             rows = []
             for pr in prices:
-                product = await session.get(Product, pr.product_id)
+                prod = await session.get(Product, pr.product_id)
                 rows.append({
                     "product_id": pr.product_id,
-                    "product": product.name if product else f"#{pr.product_id}",
+                    "product": prod.name if prod else f"#{pr.product_id}",
                     "min_qty": str(pr.min_qty), "max_qty": str(pr.max_qty),
                     "buy_price": money_str(pr.buy_price) if pr.buy_price is not None else "not set",
                     "sell_rate": money_str(pr.sell_rate) if pr.sell_rate is not None else "not set",
                     "active": "yes" if pr.is_active else "no",
                 })
             products = await products_svc.list_products(session, active_only=False)
+        extra_ctx = {}
+        if highlight_id is not None:
+            extra_ctx = {"form_defaults": {"product_id": str(highlight_id)},
+                         "highlight_id": highlight_id}
         return render(request, "table.html", **_table(
             "Pricing", [("product_id", "ID"), ("product", "Product"), ("min_qty", "Min qty"), ("max_qty", "Max qty"),
                         ("buy_price", "Buy price BDT"), ("sell_rate", "Sell rate BDT"),
                         ("active", "Active")], rows),
-            error=error,
+            error=error, **extra_ctx,
             add_form="/pricing/add",
             add_fields=[("product_id", "Product ID (see ID column)"), ("buy_price", "Buy price (blank = keep current)"),
                         ("sell_rate", "Sell rate (blank = keep current)"),
@@ -2311,6 +2310,39 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         async with session_factory() as session:
             await ready_svc.delete_message(session, msg_id)
         return RedirectResponse("/ready-messages", status_code=303)
+
+    @app.post("/ready-messages/send-custom")
+    async def ready_message_send_custom(
+        request: Request, telegram_id: str = Form(""), text: str = Form(""),
+    ):
+        """Send a free-typed custom message to any user (owner order
+        1 Dec 2026). The text goes out EXACTLY as written — no
+        translation, no template. Same picker + permission as the
+        template send route."""
+        await require_perm(request, "announcements.manage")
+        try:
+            target = int(telegram_id.strip())
+        except ValueError:
+            return RedirectResponse(_with_param("/ready-messages", "error", "Choose a user first."), status_code=303)
+        text = text.strip()
+        if not text:
+            return RedirectResponse(
+                _with_param(f"/ready-messages?to={target}", "error", "Write a message first."),
+                status_code=303)
+        if bot is None:
+            return RedirectResponse(_with_param("/ready-messages", "error", "Bot is not connected."), status_code=303)
+        try:
+            async with session_factory() as session:
+                user = await users_svc.get_user_by_telegram(session, target)
+            if user is not None:
+                await _notify_user(user.id, text)
+            else:
+                await bot.send_message(target, text)
+        except Exception:
+            return RedirectResponse(_with_param("/ready-messages", "error", "Could not send — the user may not have started the bot."), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/ready-messages?to={target}", "msg", f"Custom message sent to {target}"),
+            status_code=303)
 
     @app.post("/ready-messages/{msg_id}/send")
     async def ready_message_send(request: Request, msg_id: int, telegram_id: str = Form(...)):

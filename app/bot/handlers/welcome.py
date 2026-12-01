@@ -1,9 +1,12 @@
 """PLAY POINT — auto welcome for new members of the Main & Support group.
 
-Owner order, 1 Dec 2026: when someone joins the Main & Support group
-(the main channel), the bot automatically posts a welcome message in
-the group. Only that group — never the Payment Proof group (proofs
-stay clean). Bots (including our own bot) are never welcomed.
+Owner order, 1 Dec 2026 (20:28): the welcome goes ONLY to the person
+who joined, as a private DM — nobody else in the group sees it.
+Only that group — never the Payment Proof group (proofs stay clean).
+Bots (including our own bot) are never welcomed. A DM only reaches a
+user who pressed /start on the bot at least once (Telegram blocks bot
+DMs otherwise), so a joiner who never started the bot gets no welcome
+— that is the price of keeping it private.
 """
 from __future__ import annotations
 
@@ -53,11 +56,20 @@ async def welcome_new_members(message: Message) -> None:
     for member in message.new_chat_members or []:
         if member.is_bot:
             continue
-        await message.answer(
-            build_welcome_text(member.first_name, member.id),
-            parse_mode="HTML",
-        )
+        # Private DM to the joiner ONLY — nobody else in the group
+        # sees it. Fails silently when the user never pressed /start
+        # (Telegram blocks bot DMs to users who never started the bot).
+        try:
+            await message.bot.send_message(
+                member.id,
+                build_welcome_text(member.first_name, member.id),
+                parse_mode="HTML",
+            )
+        except Exception:
+            continue
     # Milestone celebration (smart batch 3 #35): every 100th member.
+    # This one stays in the group — it is a group celebration, not
+    # a personal message.
     try:
         count = await message.bot.get_chat_member_count(message.chat.id)
     except Exception:

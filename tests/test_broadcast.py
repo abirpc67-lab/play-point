@@ -3,8 +3,6 @@ dashboard reaches every active user as a bot DM in their own language.
 """
 from __future__ import annotations
 
-import asyncio
-
 from sqlalchemy import select
 
 from app.models import BroadcastLog
@@ -74,9 +72,23 @@ async def test_run_broadcast_records_counts_on_log(session, session_factory):
         assert saved.failed_count == 0
 
 
-async def test_broadcast_page_and_send(tmp_path, session, session_factory):
+async def test_broadcast_page_and_send(tmp_path, session, session_factory, monkeypatch):
     """Web: page loads, POST creates a sending log row and redirects."""
     fake = _FakeBot()
+    # The route spawns run_broadcast as a background task on the
+    # TestClient portal loop — and that loop is parked once the response
+    # returns, so the task's session can sit open holding a SQLite lock
+    # while this test runs its own send below. The two writers racing
+    # one SQLite file from two event loops fails the commit with
+    # "database is locked" after the 5s busy timeout (~40% of runs).
+    # Neutralise the route's task here; the real run_broadcast is
+    # exercised directly below, exactly once (no double-send either).
+    real_run_broadcast = broadcast_svc.run_broadcast
+
+    async def _noop_run_broadcast(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(broadcast_svc, "run_broadcast", _noop_run_broadcast)
     client, factory, eng = await _web_client_with_bot(tmp_path, fake)
     try:
         async with factory() as s:
@@ -98,6 +110,9 @@ async def test_broadcast_page_and_send(tmp_path, session, session_factory):
             assert rows[0].total_count == 3
             log_id = rows[0].id
         # Finish the send the way the background task would, then verify.
+        # (The route's own background task was stubbed out above, so
+        # this is the one and only send — exactly 3 DMs, no double-send.)
+        monkeypatch.setattr(broadcast_svc, "run_broadcast", real_run_broadcast)
         await broadcast_svc.run_broadcast(
             fake, factory, log_id, "Big sale today!", "আজ বড় অফার!"
         )
@@ -107,9 +122,7 @@ async def test_broadcast_page_and_send(tmp_path, session, session_factory):
             assert saved.sent_count == 3
         assert (701, "আজ বড় অফার!") in fake.sent
         assert (702, "Big sale today!") in fake.sent
-        # Let the POST's own background task finish before the engine
-        # is disposed, so it never fires against a closed engine.
-        await asyncio.sleep(0.5)
+        assert len(fake.sent) == 3
     finally:
         await eng.dispose()
 

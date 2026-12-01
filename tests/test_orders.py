@@ -195,23 +195,18 @@ async def test_last_method_id_prefers_newest(session):
     assert await last_method_id(session, user.id) == method_a.id
 
 
-async def test_auto_suspend_after_three_rejected_payments(session):
-    """Smart batch 2 #23: 3 rejected payments auto-suspend the user;
-    2 do not."""
-    from app.services import admin as admin_svc  # noqa: PLC0415
+async def test_no_auto_suspend_after_three_rejected_payments(session):
+    """Auto-suspend OFF (owner order 1 Dec 2026): even 3 rejected
+    payments leave the user active — only a manual suspend/ban
+    can suspend anyone now."""
     from app.services import payments as payments_svc  # noqa: PLC0415
     from app.services import wallet as wallet_svc  # noqa: PLC0415
 
     user = await make_user(session, 403)
     method = await make_method(session)
-    for ref in ("TXN-R1", "TXN-R2"):
+    for ref in ("TXN-R1", "TXN-R2", "TXN-R3"):
         dep = await payments_svc.create_deposit_request(
             session, user, method.id, "100.00", ref)
         await wallet_svc.reject_deposit(session, dep.id, 8502501681)
-        assert await admin_svc.maybe_auto_suspend(session, user.id, 8502501681) is False
-    dep = await payments_svc.create_deposit_request(
-        session, user, method.id, "100.00", "TXN-R3")
-    await wallet_svc.reject_deposit(session, dep.id, 8502501681)
-    assert await admin_svc.maybe_auto_suspend(session, user.id, 8502501681) is True
     await session.refresh(user)
-    assert user.status == "suspended"
+    assert user.status == "active"

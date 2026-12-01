@@ -4,10 +4,20 @@
 <p><span class="live-dot"></span> <strong>LIVE</strong> — <span id="live-status">Connected</span> · {{ user.first_name or "" }} (@{{ user.username or user.telegram_id }}) · Telegram ID {{ user.telegram_id }}</p>
 <div class="chat-wrap" id="chat-wrap">
   {% for m in messages %}
-  <div class="chat-msg chat-{{ m.direction }}" data-id="{{ m.id }}">
+  {% if m.kind == "tap" %}
+  <div class="chat-tap" data-id="{{ m.id }}">{{ m.text }}</div>
+  {% elif m.kind == "bot" %}
+  <div class="chat-msg chat-bot" data-id="{{ m.id }}">
+    <div class="chat-sender">🤖 PLAY POINT</div>
     <div class="chat-text">{{ m.text }}</div>
     <div class="chat-time">{{ m.time }}</div>
   </div>
+  {% else %}
+  <div class="chat-msg chat-user" data-id="{{ m.id }}">
+    <div class="chat-text">{{ m.text }}</div>
+    <div class="chat-time">{{ m.time }}</div>
+  </div>
+  {% endif %}
   {% else %}
   <p id="chat-empty">No messages yet.</p>
   {% endfor %}
@@ -21,6 +31,23 @@
   function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
   function scrollBottom() { wrap.scrollTop = wrap.scrollHeight; }
   scrollBottom();
+  function renderMsg(m) {
+    var div = document.createElement("div");
+    div.setAttribute("data-id", m.id);
+    if (m.kind === "tap") {
+      div.className = "chat-tap";
+      div.textContent = m.text;
+    } else if (m.kind === "bot") {
+      div.className = "chat-msg chat-bot";
+      div.innerHTML = '<div class="chat-sender">🤖 PLAY POINT</div><div class="chat-text">' + esc(m.text) + '</div>'
+        + '<div class="chat-time">' + esc(m.time) + '</div>';
+    } else {
+      div.className = "chat-msg chat-user";
+      div.innerHTML = '<div class="chat-text">' + esc(m.text) + '</div>'
+        + '<div class="chat-time">' + esc(m.time) + '</div>';
+    }
+    return div;
+  }
   async function poll() {
     try {
       var res = await fetch("/messages/" + userId + ".json?after=" + lastId, { credentials: "same-origin" });
@@ -29,12 +56,7 @@
       var empty = document.getElementById("chat-empty");
       if (empty) empty.remove();
       data.messages.forEach(function (m) {
-        var div = document.createElement("div");
-        div.className = "chat-msg chat-" + m.direction;
-        div.setAttribute("data-id", m.id);
-        div.innerHTML = '<div class="chat-text">' + esc(m.text) + '</div>'
-          + '<div class="chat-time">' + esc(m.time) + '</div>';
-        wrap.appendChild(div);
+        wrap.appendChild(renderMsg(m));
         lastId = m.id;
       });
       if (data.messages.length) scrollBottom();

@@ -38,9 +38,9 @@
   <thead><tr>{% for key, label in columns %}<th>{{ label }}</th>{% endfor %}</tr></thead>
   <tbody>
   {% for row in rows %}
-  <tr>
+  <tr{% if highlight_id is defined and row.product_id is defined and row.product_id == highlight_id %} class="row-highlight" id="highlight-row"{% endif %}>
     {% for key, label in columns %}
-    <td data-label="{{ label }}">{% if key == "actions" %}{% if row.approve_url %}<span class="row-actions"><form method="post" action="{{ row.approve_url }}"><input type="hidden" name="next" value="{{ row.list_url }}"><button type="submit" class="btn-approve">Approve</button></form><form method="post" action="{{ row.reject_url }}"><input type="hidden" name="next" value="{{ row.list_url }}"><button type="submit" class="btn-reject">Reject</button></form></span>{% else %}—{% endif %}{% elif key == "view" and row.url %}<a class="btn" href="{{ row.url }}">View</a>{% elif row.url and loop.first %}<a href="{{ row.url }}">{{ row[key] }}</a>{% else %}{{ row[key] }}{% endif %}</td>
+    <td data-label="{{ label }}">{% if key == "actions" %}{% if row.approve_url %}<span class="row-actions"><form method="post" action="{{ row.approve_url }}"><input type="hidden" name="next" value="{{ row.list_url }}"><button type="submit" class="btn-approve">Approve</button></form><form method="post" action="{{ row.reject_url }}"><input type="hidden" name="next" value="{{ row.list_url }}"><button type="submit" class="btn-reject">Reject</button></form></span>{% else %}—{% endif %}{% elif key == "edit" and row.edit_url %}<a class="btn" href="{{ row.edit_url }}">✏️ Edit</a>{% elif key == "view" and row.url %}<a class="btn" href="{{ row.url }}">View</a>{% elif row.url and loop.first %}<a href="{{ row.url }}">{{ row[key] }}</a>{% else %}{{ row[key] }}{% endif %}</td>
     {% endfor %}
   </tr>
   {% else %}
@@ -49,6 +49,7 @@
   </tbody>
 </table>
 </div>
+{% if highlight_id is defined %}<script>document.getElementById("highlight-row")?.scrollIntoView({block: "center"});</script>{% endif %}
 {% if sub_table %}
 <h2>{{ sub_table.title }}</h2>
 <div class="filterbar">
@@ -77,7 +78,7 @@
 <form method="post" action="{{ add_form }}" class="form">
   {% for field in add_fields %}
   {% set name = field[0] %}{% set label = field[1] %}{% set ftype = field[2] if field|length > 2 else "text" %}
-  <label>{{ label }}<input type="{{ ftype }}" name="{{ name }}"{% if ftype == "datetime-local" %} step="60"{% endif %}></label>
+  <label>{{ label }}<input type="{{ ftype }}" name="{{ name }}" value="{{ form_defaults[name] if form_defaults is defined and name in form_defaults else '' }}"{% if ftype == "datetime-local" %} step="60"{% endif %}></label>
   {% endfor %}
   <button type="submit">Add</button>
 </form>

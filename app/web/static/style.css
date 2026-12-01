@@ -480,3 +480,10 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); ou
 .chat-out { align-self: flex-end; background: var(--accent-soft); border: 1px solid var(--accent); }
 .chat-text { white-space: pre-wrap; word-break: break-word; }
 .chat-time { font-size: 11px; color: var(--muted); margin-top: 4px; text-align: right; }
+/* Live session view (1 Dec 2026): user right, bot left, taps centred. */
+.chat-user { align-self: flex-end; background: var(--accent-soft); border: 1px solid var(--accent); }
+.chat-bot { align-self: flex-start; background: var(--surface-2); border: 1px solid var(--border); }
+.chat-tap { align-self: center; background: var(--surface-2); border: 1px dashed var(--border); border-radius: 999px; padding: 6px 14px; font-size: 13px; color: var(--muted); max-width: 90%; text-align: center; }
+.chat-sender { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+/* Products → Pricing edit link: the preselected row. */
+.row-highlight { background: var(--accent-soft); outline: 2px solid var(--accent); }

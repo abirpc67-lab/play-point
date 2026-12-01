@@ -78,7 +78,7 @@ async def main() -> int:
         return 2
 
     logger.info("Bot token present: %s", mask_secret(settings.bot_token))
-    bot = create_bot(settings)
+    bot = create_bot(settings, session_factory)
     dp = create_dispatcher(session_factory, settings)
     # The dashboard gets the bot so web approve/reject decisions notify
     # users on Telegram, exactly like the /admin panel does.

@@ -7,6 +7,24 @@
 <p class="error-banner">❌ {{ error }}</p>
 {% endif %}
 <p class="muted">Ready-made messages — pick one, copy it or send it to a user in one tap. Texts go out in the user's own language (Bangla / English).</p>
+<div class="card" style="margin-bottom: 16px;">
+  <div class="card-body">
+    <div class="card-label">✏️ Custom message — নিজের মতো করে লেখো</div>
+    <p class="muted">Type anything — it goes out exactly as written, no translation.</p>
+    <form method="post" action="/ready-messages/send-custom" class="form">
+      <label>Message<textarea name="text" rows="4" placeholder="Type your message here…"></textarea></label>
+      <label>Send to user — নাম বেছে নাও (ID লিখতে হবে না)
+        <select name="telegram_id">
+          <option value="">— একজন user বেছে নাও —</option>
+          {% for u in users %}
+          <option value="{{ u.telegram_id }}" {% if prefill_to and prefill_to|string == u.telegram_id|string %}selected{% endif %}>{{ u.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">📩 Send custom message</button>
+    </form>
+  </div>
+</div>
 {% for group in groups %}
 <h2>{{ group.category }}</h2>
 <div class="cards">

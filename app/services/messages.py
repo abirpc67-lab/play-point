@@ -14,12 +14,30 @@ from app.models import User, UserMessage
 
 
 async def log_incoming(
-    session: AsyncSession, user: User, text: str,
+    session: AsyncSession, user: User, text: str, kind: str = "user",
 ) -> UserMessage:
-    """Save one incoming user message (direction='in', unread)."""
+    """Save one incoming user message (direction='in', unread).
+    ``kind`` is 'user' (typed) or 'tap' (button tap)."""
     row = UserMessage(
         user_id=user.id, telegram_id=user.telegram_id,
-        direction="in", text=text, is_read=False,
+        direction="in", kind=kind, text=text, is_read=False,
+    )
+    session.add(row)
+    await session.commit()
+    return row
+
+
+async def log_tap(session: AsyncSession, user: User, label: str) -> UserMessage:
+    """Save one button tap (kind='tap', direction='in', unread)."""
+    return await log_incoming(session, user, f"👆 Tapped: {label}", kind="tap")
+
+
+async def log_outgoing(session: AsyncSession, user: User, text: str) -> UserMessage:
+    """Save one bot reply (kind='bot', direction='out', already read —
+    it is the bot's own message, not something awaiting the admin)."""
+    row = UserMessage(
+        user_id=user.id, telegram_id=user.telegram_id,
+        direction="out", kind="bot", text=text, is_read=True,
     )
     session.add(row)
     await session.commit()

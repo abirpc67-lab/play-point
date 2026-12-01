@@ -515,9 +515,10 @@ async def test_duplicate_trxid_flagged(tmp_path):
         await eng.dispose()
 
 
-async def test_auto_suspend_via_web_rejects(tmp_path):
-    """Smart batch 2 #23 (web path): the 3rd rejected deposit
-    auto-suspends the user and says so in the redirect message."""
+async def test_no_auto_suspend_via_web_rejects(tmp_path):
+    """Auto-suspend OFF (owner order 1 Dec 2026): 3 rejected deposits
+    via the web dashboard leave the user active and the redirect
+    never mentions auto-suspend."""
     from app.services import payments as payments_svc  # noqa: PLC0415
     from tests.conftest import make_method  # noqa: PLC0415
 
@@ -534,18 +535,15 @@ async def test_auto_suspend_via_web_rejects(tmp_path):
                 ids.append(dep.id)
             await s.commit()
             user_id = user.id
-        for dep_id in ids[:2]:
+        for dep_id in ids:
             resp = client.post(f"/deposits/{dep_id}/reject", follow_redirects=False)
             assert resp.status_code == 303, resp.text
             assert "auto-suspended" not in resp.headers["location"]
-        resp = client.post(f"/deposits/{ids[2]}/reject", follow_redirects=False)
-        assert resp.status_code == 303, resp.text
-        assert "auto-suspended" in resp.headers["location"]
         from app.models import User  # noqa: PLC0415
 
         async with factory() as s:
             db_user = await s.get(User, user_id)
-            assert db_user.status == "suspended"
+            assert db_user.status == "active"
     finally:
         await eng.dispose()
 
