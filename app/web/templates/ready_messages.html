@@ -28,7 +28,7 @@
       </div>
       <form method="post" action="/ready-messages/{{ m.id }}/send" class="form" style="margin-top: 10px;">
         <label>Send to user — Telegram ID
-          <input type="text" name="telegram_id" placeholder="যেমন: 8566578964" inputmode="numeric">
+          <input type="text" name="telegram_id" placeholder="যেমন: 8566578964" inputmode="numeric" value="{{ prefill_to or '' }}">
         </label>
         <button type="submit">📩 Send this message</button>
       </form>

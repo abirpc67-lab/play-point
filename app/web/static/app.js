@@ -64,6 +64,15 @@
     wireTableFilter("table-filter", "pp-table", "filter-count");
     wireTableFilter("table-filter-2", "pp-table-2", "filter-count-2");
 
+    /* Nav badges (v3): pending counts on sidebar items, loaded live
+       from /api/nav-badges so no page render needs the counts. */
+    fetch("/api/nav-badges").then(function (r) { return r.json(); }).then(function (data) {
+      document.querySelectorAll("[data-badge-url]").forEach(function (el) {
+        var n = data[el.getAttribute("data-badge-url")];
+        if (n) { el.textContent = n; el.style.display = ""; }
+      });
+    }).catch(function () { /* badges are a nicety — ignore failures */ });
+
     /* Copy-to-clipboard buttons on detail pages (TrxID, Telegram ID…). */
     document.querySelectorAll(".copy-btn").forEach(function (btn) {
       btn.addEventListener("click", function () {

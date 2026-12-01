@@ -7,6 +7,8 @@ hard-coded or invented.
 """
 from __future__ import annotations
 
+import csv
+import io
 import logging
 import shutil
 from datetime import datetime
@@ -15,7 +17,7 @@ from pathlib import Path
 from urllib.parse import quote_plus
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
@@ -31,6 +33,7 @@ from app.models import (
     CancellationRequest,
     Coupon,
     DepositRequest,
+    FreeAccountRequest,
     Notification,
     Order,
     OrderStatusHistory,
@@ -43,6 +46,7 @@ from app.models import (
     SystemSetting,
     Transaction,
     User,
+    UserMessage,
     Wallet,
     WalletLedger,
     WithdrawalRequest,
@@ -211,6 +215,77 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
     async def health():
         return {"status": "ok", "service": "play-point-admin"}
 
+    @app.get("/api/nav-badges")
+    async def nav_badges(request: Request):
+        """Pending counts for the sidebar pills (v3). Best effort — any
+        failure returns empty badges, never an error page."""
+        if not request.session.get("admin_tid"):
+            return {}
+        badges: dict[str, int] = {}
+        try:
+            async with session_factory() as session:
+                for url, stmt in {
+                    "/orders": select(func.count()).select_from(Order).where(
+                        Order.status.in_(("pending", "under_review"))),
+                    "/deposits": select(func.count()).select_from(DepositRequest).where(
+                        DepositRequest.status == "pending"),
+                    "/withdrawals": select(func.count()).select_from(WithdrawalRequest).where(
+                        WithdrawalRequest.status == "pending"),
+                    "/free-accounts": select(func.count()).select_from(FreeAccountRequest).where(
+                        FreeAccountRequest.status == "pending"),
+                    "/messages": select(func.count()).select_from(UserMessage).where(
+                        UserMessage.is_read.is_(False)),
+                }.items():
+                    n = (await session.execute(stmt)).scalar_one()
+                    if n:
+                        badges[url] = int(n)
+        except Exception:
+            logger.warning("nav badges failed", exc_info=True)
+        return badges
+
+    def _csv_response(filename: str, header: list[str], rows: list[list]) -> Response:
+        """Download a list as a CSV file (v3 export buttons)."""
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(header)
+        writer.writerows(rows)
+        return Response(
+            content=buf.getvalue(), media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    @app.get("/orders/export")
+    async def orders_export(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            orders = await orders_svc.search_orders(session, limit=500)
+        return _csv_response("orders.csv",
+            ["order_number", "kind", "category", "quantity", "total_bdt",
+             "payout_bdt", "status", "user_id", "created"],
+            [[o.order_number, o.kind, o.category, str(o.quantity),
+              str(o.total_amount), str(o.payout_amount or ""),
+              o.status, o.user_id, _fmt(o.created_at)] for o in orders])
+
+    @app.get("/users/export")
+    async def users_export(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            users = await users_svc.list_users(session, limit=500)
+        return _csv_response("users.csv",
+            ["telegram_id", "username", "name", "language", "status", "joined"],
+            [[u.telegram_id, u.username or "", u.first_name or "",
+              u.language, u.status, _fmt(u.created_at)] for u in users])
+
+    @app.get("/transactions/export")
+    async def transactions_export(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            txns = await wallet_svc.list_transactions(session, limit=500)
+        return _csv_response("transactions.csv",
+            ["transaction_id", "user_id", "kind", "amount_bdt", "status", "created"],
+            [[t.transaction_id, t.user_id, t.kind, str(t.amount),
+              t.status, _fmt(t.created_at)] for t in txns])
+
     @app.get("/proofs/{filename}")
     async def proof_file(request: Request, filename: str):
         """Serve a payment screenshot (admin login required — the auth
@@ -355,7 +430,13 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         return render(request, "table.html", **_table(
             "Users", [("telegram_id", "Telegram ID"), ("username", "Username"),
                       ("name", "Name"), ("language", "Lang"), ("status", "Status"),
-                      ("joined", "Joined")], rows), search=q)
+                      ("joined", "Joined")], rows), search=q,
+            export_url="/users/export",
+            filter_chips=[
+                ("All", "/users", status == ""),
+                ("✅ Active", "/users?status=active", status == "active"),
+                ("🚫 Suspended", "/users?status=suspended", status == "suspended"),
+            ])
 
     @app.get("/users/{user_id}", response_class=HTMLResponse)
     async def user_detail(request: Request, user_id: int, error: str | None = None):
@@ -392,7 +473,13 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             ("Buy total", f"{money_str(buy_total)} BDT"),
             ("Sell payout total", f"{money_str(sell_payout)} BDT"),
         ]
-        actions = [("Suspend" if user.status == "active" else "Reactivate",
+        telegram_url = (
+            f"https://t.me/{user.username}" if user.username
+            else f"tg://user?id={user.telegram_id}"
+        )
+        actions = [("💬 Open in Telegram", telegram_url, False),
+                   ("📩 Send ready message", f"/ready-messages?to={user.telegram_id}", False),
+                   ("Suspend" if user.status == "active" else "Reactivate",
                     f"/users/{user.id}/{'suspend' if user.status == 'active' else 'reactivate'}", True)]
         return render(request, "detail.html", title=f"User {user.telegram_id}",
                       fields=fields, actions=actions, error=error,
@@ -577,7 +664,15 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             "Orders", [("order_number", "Order"), ("kind", "Kind"), ("category", "Category"),
                        ("quantity", "Qty"), ("total", "Total BDT"), ("status", "Status"),
                        ("proof", "Proof"), ("created", "Created"), ("view", "View"),
-                       ("actions", "Actions")], _order_rows(orders, "/orders")), search=q)
+                       ("actions", "Actions")], _order_rows(orders, "/orders")), search=q,
+            export_url="/orders/export",
+            filter_chips=[
+                ("All", "/orders", status == ""),
+                ("⏳ Pending", "/orders?status=pending", status == "pending"),
+                ("✅ Approved", "/orders?status=approved", status == "approved"),
+                ("✔️ Completed", "/orders?status=completed", status == "completed"),
+                ("❌ Rejected", "/orders?status=rejected", status == "rejected"),
+            ])
 
     @app.get("/orders/buy", response_class=HTMLResponse)
     async def buy_orders_page(request: Request):
@@ -1337,7 +1432,8 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         return render(request, "table.html", **_table(
             "Transactions", [("transaction_id", "Transaction"), ("user_id", "User ID"),
                              ("kind", "Kind"), ("amount", "Amount BDT"), ("status", "Status"),
-                             ("created", "Created")], rows))
+                             ("created", "Created")], rows),
+            export_url="/transactions/export")
 
     # ---------------------------------------------------------------- cancellations
     @app.get("/cancellations", response_class=HTMLResponse)
@@ -1445,9 +1541,11 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
 
     # ---------------------------------------------------------------- ready messages
     @app.get("/ready-messages", response_class=HTMLResponse)
-    async def ready_messages_page(request: Request):
+    async def ready_messages_page(request: Request, to: str = ""):
         """Ready-made messages the admin sends users in one tap (owner
-        order 1 Dec 2026 — many login-step texts, Free Items first)."""
+        order 1 Dec 2026 — many login-step texts, Free Items first).
+        ``?to=<telegram_id>`` pre-fills the send forms (e.g. from a user
+        profile)."""
         await admin_tid(request)
         async with session_factory() as session:
             rows = await ready_svc.list_all(session)
@@ -1455,7 +1553,8 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         for m in rows:
             groups.setdefault(m.category, []).append(m)
         return render(request, "ready_messages.html", title="Ready Messages",
-                      groups=[{"category": c, "messages": ms} for c, ms in groups.items()])
+                      groups=[{"category": c, "messages": ms} for c, ms in groups.items()],
+                      prefill_to=to.strip())
 
     @app.post("/ready-messages/add")
     async def ready_message_add(

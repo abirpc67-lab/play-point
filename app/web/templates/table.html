@@ -6,6 +6,20 @@
 {% if error %}
 <p class="error-banner">❌ {{ error }}</p>
 {% endif %}
+{% if filter_chips or export_url %}
+<div class="toolbar">
+  {% if filter_chips %}
+  <div class="chips">
+    {% for label, url, active in filter_chips %}
+    <a class="chip{% if active %} active{% endif %}" href="{{ url }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if export_url %}
+  <a class="btn btn-ghost btn-sm" href="{{ export_url }}">⬇️ Export CSV</a>
+  {% endif %}
+</div>
+{% endif %}
 {% if search is defined %}
 <form method="get" class="searchbar">
   <input type="text" name="q" placeholder="Search… / খুঁজুন…" value="{{ search }}">

@@ -11,7 +11,12 @@
 <div class="pp-layout" data-pp-layout="smart-dark">
   <div class="scrim" onclick="closeSidebar()"></div>
   <aside class="sidebar" id="pp-sidebar" aria-label="Admin navigation">
-    <div class="brand">🎮 PLAY POINT</div>
+    <div class="brand-row">
+      <div class="brand-tile">🎮</div>
+      <div>
+        <div class="brand">PLAY POINT<span class="brand-tag">PRO v3</span></div>
+      </div>
+    </div>
     <div class="brand-sub">Admin Dashboard · অ্যাডমিন ড্যাশবোর্ড</div>
     <input type="search" id="nav-search" class="nav-search" placeholder="🔍 Search menu… / মেনু খুঁজুন…" aria-label="Search menu">
     <nav>
@@ -27,7 +32,7 @@
       <div class="nav-group">{{ group_label }}</div>
       {% for name in names %}
         {% for mod_name, url, icon in modules if mod_name == name %}
-        <a href="{{ url }}" class="nav-item{% if request.url.path == url %} active{% endif %}"><span class="nav-icon">{{ icon }}</span><span>{{ mod_name }}</span></a>
+        <a href="{{ url }}" class="nav-item{% if request.url.path == url %} active{% endif %}"><span class="nav-icon">{{ icon }}</span><span>{{ mod_name }}</span><span class="nav-badge" data-badge-url="{{ url }}" style="display:none"></span></a>
         {% endfor %}
       {% endfor %}
       {% endfor %}
@@ -44,8 +49,11 @@
       <span class="brand">🎮 PLAY POINT</span>
     </div>
     <div class="page-head">
-      <h1>{{ title }}</h1>
-      {% if admin_tid %}<span class="page-sub">Signed in as {{ admin_tid }}</span>{% endif %}
+      <div>
+        <h1>{{ title }}</h1>
+        {% if admin_tid %}<span class="page-sub">Signed in as {{ admin_tid }}</span>{% endif %}
+      </div>
+      <div class="page-actions">{% block page_actions %}{% endblock %}</div>
     </div>
     {% block content %}{% endblock %}
   </main>

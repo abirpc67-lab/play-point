@@ -34,6 +34,18 @@
   {% endfor %}
 </div>
 
+<h2>⚡ Quick Actions · দ্রুত কাজ</h2>
+<div class="quick-actions">
+  <a class="qa-card" href="/orders?status=pending"><span class="qa-icon">📋</span><span class="qa-label">Pending Orders</span><span class="qa-sub">Approve / Reject</span></a>
+  <a class="qa-card" href="/messages"><span class="qa-icon">💬</span><span class="qa-label">Live Messages</span><span class="qa-sub">User chats, live</span></a>
+  <a class="qa-card" href="/free-accounts"><span class="qa-icon">🎮</span><span class="qa-label">Free Accounts</span><span class="qa-sub">Login + approve</span></a>
+  <a class="qa-card" href="/ready-messages"><span class="qa-icon">📩</span><span class="qa-label">Ready Messages</span><span class="qa-sub">Send in one tap</span></a>
+  <a class="qa-card" href="/announcements"><span class="qa-icon">📢</span><span class="qa-label">Announcement</span><span class="qa-sub">Post a new one</span></a>
+  <a class="qa-card" href="/products"><span class="qa-icon">📦</span><span class="qa-label">Products</span><span class="qa-sub">Add / edit items</span></a>
+  <a class="qa-card" href="/backup"><span class="qa-icon">💾</span><span class="qa-label">Backup</span><span class="qa-sub">Download the DB</span></a>
+  <a class="qa-card" href="/reports"><span class="qa-icon">📊</span><span class="qa-label">Reports</span><span class="qa-sub">Sales & analytics</span></a>
+</div>
+
 <h2>💰 Revenue · বিক্রয়</h2>
 <div class="cards revenue-cards">
   <div class="card"><div class="card-body"><div class="card-label">Today — orders</div><div class="card-value">{{ revenue.today_orders }}</div></div></div>
@@ -66,6 +78,7 @@
 {% else %}
 <p class="muted">✅ Nothing pending — all caught up! / কোনো অপেক্ষমাণ কাজ নেই।</p>
 {% endif %}
+<p><a class="btn btn-ghost btn-sm" href="/orders?status=pending">📋 View all pending →</a></p>
 
 <div class="charts">
   {# Bar chart of the most recent orders' totals (inline SVG, no JS lib). #}
@@ -112,7 +125,17 @@
   </div>
 </div>
 
-<h2>Recent orders · সাম্প্রতিক অর্ডার</h2>
+<h2>Recent orders · সাম্প্রতিক অর্ডার <a class="section-link" href="/orders">View all →</a></h2>
+<div class="toolbar">
+  <div class="chips">
+    <a class="chip" href="/orders">All</a>
+    <a class="chip" href="/orders?status=pending">⏳ Pending</a>
+    <a class="chip" href="/orders?status=approved">✅ Approved</a>
+    <a class="chip" href="/orders?status=completed">✔️ Completed</a>
+    <a class="chip" href="/orders?status=rejected">❌ Rejected</a>
+  </div>
+  <a class="btn btn-ghost btn-sm" href="/orders/export">⬇️ Export CSV</a>
+</div>
 <div class="table-wrap">
 <table id="pp-table">
   <thead><tr><th>Order</th><th>Kind</th><th>Status</th><th>Total</th><th>Actions</th></tr></thead>
