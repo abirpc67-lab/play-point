@@ -21,10 +21,13 @@
   "Orders Today": ("📅", "আজকের অর্ডার"),
 } %}
 <div class="cards" id="pp-stat-cards">
-  {% set card_colors = ["cyan", "violet", "pink", "orange", "lime", "blue", "gold", "rose"] %}
   {% for label, value in cards %}
   {% set meta = card_meta.get(label, ("📊", "")) %}
-  <div class="card card-accent c-{{ card_colors[loop.index0 % card_colors|length] }}">
+  {% if "Pending" in label %}{% set color = "warn" %}
+  {% elif "BDT" in label %}{% set color = "gold" %}
+  {% elif "Buy" in label or "Sell" in label %}{% set color = "info" %}
+  {% else %}{% set color = "accent" %}{% endif %}
+  <div class="card card-accent c-{{ color }}">
     <div class="card-icon">{{ meta[0] }}</div>
     <div class="card-body">
       <div class="card-label">{{ label }}</div>
@@ -49,10 +52,10 @@
 
 <h2>💰 Revenue · বিক্রয়</h2>
 <div class="cards revenue-cards">
-  <div class="card card-accent c-gold"><div class="card-body"><div class="card-label">Today — orders</div><div class="card-value">{{ revenue.today_orders }}</div></div></div>
-  <div class="card card-accent c-cyan"><div class="card-body"><div class="card-label">Today — revenue</div><div class="card-value money">{{ revenue.today_revenue }} BDT</div></div></div>
-  <div class="card card-accent c-violet"><div class="card-body"><div class="card-label">This month — orders</div><div class="card-value">{{ revenue.month_orders }}</div></div></div>
-  <div class="card card-accent c-pink"><div class="card-body"><div class="card-label">This month — revenue</div><div class="card-value money">{{ revenue.month_revenue }} BDT</div></div></div>
+  <div class="card card-accent c-accent"><div class="card-body"><div class="card-label">Today — orders</div><div class="card-value">{{ revenue.today_orders }}</div></div></div>
+  <div class="card card-accent c-gold"><div class="card-body"><div class="card-label">Today — revenue</div><div class="card-value money">{{ revenue.today_revenue }} BDT</div></div></div>
+  <div class="card card-accent c-accent"><div class="card-body"><div class="card-label">This month — orders</div><div class="card-value">{{ revenue.month_orders }}</div></div></div>
+  <div class="card card-accent c-gold"><div class="card-body"><div class="card-label">This month — revenue</div><div class="card-value money">{{ revenue.month_revenue }} BDT</div></div></div>
 </div>
 
 <h2>⏳ Pending attention · অপেক্ষমাণ কাজ</h2>
@@ -90,19 +93,12 @@
     {% set ns = namespace(max_total=0) %}
     {% for o in recent %}{% if o.total_amount|float > ns.max_total %}{% set ns.max_total = o.total_amount|float %}{% endif %}{% endfor %}
     <svg viewBox="0 0 560 200" role="img" aria-label="Recent order totals bar chart">
-      <defs>
-        <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#22d3ee" />
-          <stop offset="55%" stop-color="#818cf8" />
-          <stop offset="100%" stop-color="#ec4899" />
-        </linearGradient>
-      </defs>
       <line x1="40" y1="10" x2="40" y2="165" stroke="var(--border)" />
       <line x1="40" y1="165" x2="550" y2="165" stroke="var(--border)" />
       {% for o in recent %}
       {% set x = 52 + loop.index0 * 62 %}
       {% set h = (o.total_amount|float / ns.max_total * 130) if ns.max_total else 0 %}
-      <rect x="{{ x }}" y="{{ 165 - h }}" width="44" height="{{ h }}" rx="4" fill="url(#barGrad)" />
+      <rect x="{{ x }}" y="{{ 165 - h }}" width="44" height="{{ h }}" rx="4" style="fill: var(--accent)" />
       <text class="bar-value" x="{{ x + 22 }}" y="{{ (165 - h - 6) if h > 12 else 152 }}" text-anchor="middle">{{ o.total_amount }} ৳</text>
       <text class="bar-label" x="{{ x + 22 }}" y="182" text-anchor="middle">{{ o.order_number[-4:] }}</text>
       {% endfor %}
