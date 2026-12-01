@@ -73,4 +73,25 @@
 </table>
 </div>
 {% endif %}
+{% if sub_tables %}
+{% for tbl in sub_tables %}
+<h2>{{ tbl.title }}</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr>{% for key, label in tbl.columns %}<th>{{ label }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for row in tbl.rows %}
+  <tr>
+    {% for key, label in tbl.columns %}
+    <td data-label="{{ label }}">{% if row.url and loop.first %}<a href="{{ row.url }}">{{ row[key] }}</a>{% else %}{{ row[key] }}{% endif %}</td>
+    {% endfor %}
+  </tr>
+  {% else %}
+  <tr><td colspan="{{ tbl.columns|length }}">No records yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endfor %}
+{% endif %}
 {% endblock %}

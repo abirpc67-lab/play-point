@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import shutil
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote_plus
 
@@ -358,22 +359,61 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 raise HTTPException(404, "user not found")
             summary = await wallet_svc.wallet_summary(session, user.id)
             orders = await orders_svc.list_user_orders(session, user.id, limit=10)
+            # Full history for the profile stats (A-Z: everything they did).
+            all_orders = await orders_svc.list_user_orders(session, user.id, limit=200)
+            txns = await wallet_svc.list_transactions(session, user.id, limit=10)
+            deps = (await session.execute(
+                select(DepositRequest).where(DepositRequest.user_id == user.id)
+                .order_by(DepositRequest.id.desc()).limit(10))).scalars().all()
+            wds = (await session.execute(
+                select(WithdrawalRequest).where(WithdrawalRequest.user_id == user.id)
+                .order_by(WithdrawalRequest.id.desc()).limit(10))).scalars().all()
+        done = sum(1 for o in all_orders if o.status in ("approved", "completed"))
+        pending = sum(1 for o in all_orders if o.status in ("pending", "under_review"))
+        buy_total = sum((o.total_amount for o in all_orders if o.kind == "buy"), Decimal("0"))
+        sell_payout = sum((o.payout_amount or Decimal("0") for o in all_orders
+                           if o.kind in ("sell", "quick_sell")), Decimal("0"))
         fields = [
             ("Telegram ID", user.telegram_id), ("Username", user.username or "—"),
             ("Name", user.first_name or "—"), ("Language", user.language),
             ("Status", user.status), ("Joined", _fmt(user.created_at)),
             ("Available", f"{summary['available_str']} BDT"),
             ("Pending", f"{summary['pending_str']} BDT"),
+            ("Total orders", str(len(all_orders))),
+            ("Approved", str(done)),
+            ("Pending orders", str(pending)),
+            ("Buy total", f"{money_str(buy_total)} BDT"),
+            ("Sell payout total", f"{money_str(sell_payout)} BDT"),
         ]
         actions = [("Suspend" if user.status == "active" else "Reactivate",
                     f"/users/{user.id}/{'suspend' if user.status == 'active' else 'reactivate'}", True)]
         return render(request, "detail.html", title=f"User {user.telegram_id}",
                       fields=fields, actions=actions, error=error,
-                      sub_table=_table("Recent orders", [("order_number", "Order"), ("kind", "Kind"),
-                                        ("status", "Status"), ("total_amount", "Total")],
-                                        [{"order_number": o.order_number, "kind": o.kind,
-                                          "status": o.status, "total_amount": money_str(o.total_amount),
-                                          "url": f"/orders/{o.id}"} for o in orders]))
+                      sub_tables=[
+                          _table("Recent orders", [("order_number", "Order"), ("kind", "Kind"),
+                                                   ("status", "Status"), ("total_amount", "Total")],
+                                 [{"order_number": o.order_number, "kind": o.kind,
+                                   "status": o.status, "total_amount": money_str(o.total_amount),
+                                   "url": f"/orders/{o.id}"} for o in orders]),
+                          _table("Wallet transactions", [("transaction_id", "Transaction"), ("kind", "Kind"),
+                                                         ("amount", "Amount"), ("status", "Status"),
+                                                         ("created", "Created")],
+                                 [{"transaction_id": t.transaction_id, "kind": t.kind,
+                                   "amount": money_str(t.amount), "status": t.status,
+                                   "created": _fmt(t.created_at)} for t in txns]),
+                          _table("Deposits", [("id", "ID"), ("amount", "Amount BDT"),
+                                              ("reference", "Reference"), ("status", "Status"),
+                                              ("created", "Created")],
+                                 [{"id": d.id, "amount": money_str(d.amount),
+                                   "reference": d.payment_reference or "—", "status": d.status,
+                                   "created": _fmt(d.created_at), "url": f"/deposits/{d.id}"} for d in deps]),
+                          _table("Withdrawals", [("id", "ID"), ("amount", "Amount BDT"),
+                                                 ("account", "Account"), ("status", "Status"),
+                                                 ("created", "Created")],
+                                 [{"id": w.id, "amount": money_str(w.amount),
+                                   "account": mask_account(w.account_number), "status": w.status,
+                                   "created": _fmt(w.created_at), "url": f"/withdrawals/{w.id}"} for w in wds]),
+                      ])
 
     @app.post("/users/{user_id}/suspend")
     async def user_suspend(request: Request, user_id: int):
@@ -501,14 +541,23 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 return await _orders_list_response(
                     request, error=f"Order not found: {order_id}", status_code=404)
             user = await session.get(User, order.user_id)
+            product = await session.get(Product, order.product_id) if order.product_id else None
+            method = await session.get(PaymentMethod, order.payment_method_id) if order.payment_method_id else None
             history = (await session.execute(
                 select(OrderStatusHistory)
                 .where(OrderStatusHistory.order_id == order.id)
                 .order_by(OrderStatusHistory.id.desc())
             )).scalars().all()
+            # The same user's other orders (A-Z: what else they bought/sold).
+            others = [o for o in await orders_svc.list_user_orders(session, user.id, limit=11)
+                      if o.id != order.id][:10]
         fields = [
-            ("Order", order.order_number), ("User", f"@{user.username or user.telegram_id}"),
+            ("Order", order.order_number),
+            ("User", f"@{user.username or user.telegram_id}"),
+            ("Telegram ID", user.telegram_id),
+            ("Product", product.name if product else "—"),
             ("Kind", order.kind), ("Category", order.category or "—"),
+            ("Payment method", method.name if method else "—"),
             ("Quantity", str(order.quantity)),
             ("Unit price", money_str(order.unit_price) if order.unit_price is not None else "—"),
             ("Total", f"{money_str(order.total_amount)} BDT"),
@@ -519,17 +568,25 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             ("Admin note", order.admin_note or "—"),
             ("Created", _fmt(order.created_at)),
         ]
-        actions = []
+        actions = [("👤 User profile", f"/users/{user.id}", False)]
         if order.status in ("pending", "under_review"):
-            actions = [("Approve", f"/orders/{order.id}/approve", True),
-                       ("Reject", f"/orders/{order.id}/reject", True)]
+            actions += [("Approve", f"/orders/{order.id}/approve", True),
+                        ("Reject", f"/orders/{order.id}/reject", True)]
         return render(request, "detail.html", title=f"Order {order.order_number}",
                       fields=fields, actions=actions, error=error,
                       proof_image=f"/proofs/{order.payment_proof_path}" if order.payment_proof_path else None,
-                      sub_table=_table("Status history", [("new_status", "Status"), ("note", "Note"),
-                                        ("created", "When")],
-                                        [{"new_status": h.new_status, "note": h.note or "—",
-                                          "created": _fmt(h.created_at)} for h in history]))
+                      sub_tables=[
+                          _table("Status history", [("new_status", "Status"), ("note", "Note"),
+                                                    ("created", "When")],
+                                 [{"new_status": h.new_status, "note": h.note or "—",
+                                   "created": _fmt(h.created_at)} for h in history]),
+                          _table(f"Other orders by this user · @{user.username or user.telegram_id}",
+                                 [("order_number", "Order"), ("kind", "Kind"),
+                                  ("status", "Status"), ("total_amount", "Total")],
+                                 [{"order_number": o.order_number, "kind": o.kind,
+                                   "status": o.status, "total_amount": money_str(o.total_amount),
+                                   "url": f"/orders/{o.id}"} for o in others]),
+                      ])
 
     @app.post("/orders/{order_id}/approve")
     async def order_approve(request: Request, order_id: str, next: str = Form("")):
