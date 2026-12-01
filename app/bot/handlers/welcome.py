@@ -1,0 +1,59 @@
+"""PLAY POINT — auto welcome for new members of the Main & Support group.
+
+Owner order, 1 Dec 2026: when someone joins the Main & Support group
+(the main channel), the bot automatically posts a welcome message in
+the group. Only that group — never the Payment Proof group (proofs
+stay clean). Bots (including our own bot) are never welcomed.
+"""
+from __future__ import annotations
+
+import html
+
+from aiogram import F, Router
+from aiogram.types import Message
+
+from app.config import get_settings
+
+router = Router()
+
+# Main & Support group, when FORCE_JOIN_CHAT_IDS is not configured.
+MAIN_GROUP_CHAT_ID = -5362892194
+
+BOT_USERNAME = "playpointbd_official_bot"
+
+
+def main_group_chat_id() -> int:
+    """Main & Support group chat ID: the 2nd force-join group, else the
+    known group ID."""
+    settings = get_settings()
+    if len(settings.force_join_chat_ids) >= 2:
+        return settings.force_join_chat_ids[1]
+    return MAIN_GROUP_CHAT_ID
+
+
+def build_welcome_text(first_name: str, telegram_id: int) -> str:
+    """Bilingual welcome (Bangla + English), with a tappable mention."""
+    name = html.escape(first_name or "friend")
+    mention = f'<a href="tg://user?id={telegram_id}">{name}</a>'
+    return (
+        f"👋 Welcome to PLAY POINT, {mention}! 🎉\n"
+        "স্বাগতম! 🎮\n\n"
+        "এখানে তুমি Google Play Points, Play Credit, Stars, Coupons কিনতে ও বিক্রি করতে পারবে — নিরাপদে, bot-এর মাধ্যমে।\n\n"
+        f"🤖 শুরু করতে: @{BOT_USERNAME}-এ /start দাও\n"
+        "💳 Payment: bKash / Nagad\n"
+        "🛡️ সব deal bot দিয়ে করো — নিরাপদ থাকো।\n\n"
+        "Welcome to PLAY POINT! Buy & sell Play Points safely via our bot. 🎮"
+    )
+
+
+@router.message(F.new_chat_members)
+async def welcome_new_members(message: Message) -> None:
+    if message.chat.id != main_group_chat_id():
+        return
+    for member in message.new_chat_members or []:
+        if member.is_bot:
+            continue
+        await message.answer(
+            build_welcome_text(member.first_name, member.id),
+            parse_mode="HTML",
+        )
