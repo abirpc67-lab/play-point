@@ -2,16 +2,20 @@
 (function () {
   "use strict";
 
-  /* Theme: dark is the default; honour a saved choice. */
+  /* Theme: light is the default (v3.2); honour a saved choice.
+     The key is versioned — the old "pp-theme" key held a stale "dark"
+     saved under the old dark default, which overrode the new light
+     default on hard refresh (found 1 Dec 2026). Old key is cleaned. */
   var root = document.documentElement;
   try {
-    var saved = localStorage.getItem("pp-theme");
+    localStorage.removeItem("pp-theme");
+    var saved = localStorage.getItem("pp-theme-v3");
     if (saved) root.dataset.theme = saved;
   } catch (e) { /* storage unavailable — keep default */ }
 
   window.toggleTheme = function () {
     root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
-    try { localStorage.setItem("pp-theme", root.dataset.theme); } catch (e) {}
+    try { localStorage.setItem("pp-theme-v3", root.dataset.theme); } catch (e) {}
   };
 
   /* Mobile sidebar. */

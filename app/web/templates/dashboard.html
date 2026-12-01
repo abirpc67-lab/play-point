@@ -25,7 +25,6 @@
   {% set meta = card_meta.get(label, ("📊", "")) %}
   {% if "Pending" in label %}{% set color = "warn" %}
   {% elif "BDT" in label %}{% set color = "gold" %}
-  {% elif "Buy" in label or "Sell" in label %}{% set color = "info" %}
   {% else %}{% set color = "accent" %}{% endif %}
   <div class="card card-accent c-{{ color }}">
     <div class="card-icon">{{ meta[0] }}</div>

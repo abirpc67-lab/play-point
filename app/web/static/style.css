@@ -195,7 +195,9 @@ button:hover, .btn:hover { background: var(--accent-dark); text-decoration: none
 .c-accent { --card-color: var(--accent); --card-soft: var(--accent-soft); }
 .c-warn { --card-color: var(--warn); --card-soft: rgba(245, 158, 11, .16); }
 .c-gold { --card-color: var(--gold); --card-soft: var(--gold-soft); }
-.c-info { --card-color: var(--info); --card-soft: var(--info-soft); }
+/* Icons are emoji (multi-coloured by nature) — mute them so the only
+   strong colours on a card are the semantic top bar + tile. */
+.card-accent .card-icon { filter: saturate(.55); }
 .card-icon { font-size: 24px; line-height: 1; flex-shrink: 0; }
 .card-body { min-width: 0; }
 .card-label { font-size: 13px; color: var(--muted); font-weight: 600; }
@@ -219,6 +221,7 @@ button:hover, .btn:hover { background: var(--accent-dark); text-decoration: none
   display: flex; align-items: center; justify-content: center;
   font-size: 20px; border-radius: 11px;
   background: var(--accent-soft);
+  filter: saturate(.55);
 }
 .qa-label { font-size: 14px; font-weight: 700; }
 .qa-sub { font-size: 12px; color: var(--muted); }

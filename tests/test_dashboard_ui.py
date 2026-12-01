@@ -43,6 +43,8 @@ async def test_home_has_quick_actions_and_badges(tmp_path):
         # Human theme (v3.2): semantic card colours, no gradients.
         assert "card-accent c-warn" in resp.text
         assert "barGrad" not in resp.text
+        # Only three top-bar colours exist now: emerald, amber, gold.
+        assert "c-info" not in resp.text
         badges = client.get("/api/nav-badges")
         assert badges.status_code == 200
         assert badges.json().get("/orders") == 1
@@ -99,6 +101,19 @@ async def test_ready_messages_prefill_to(tmp_path):
         assert 'value="771"' in resp.text
     finally:
         await eng.dispose()
+
+
+def test_theme_key_is_versioned():
+    """v3.2 fix: the old localStorage key 'pp-theme' held a stale 'dark'
+    saved under the old dark default and overrode the new light default
+    on hard refresh (found 1 Dec 2026). The key is versioned now and the
+    old key is cleaned on load."""
+    from pathlib import Path  # noqa: PLC0415
+    app_js = (Path(__file__).resolve().parent.parent / "app" / "web" / "static" / "app.js").read_text()
+    assert "pp-theme-v3" in app_js
+    assert 'removeItem("pp-theme")' in app_js
+    assert 'getItem("pp-theme")' not in app_js
+    assert 'setItem("pp-theme",' not in app_js
 
 
 async def test_user_detail_has_telegram_and_ready_buttons(tmp_path):
