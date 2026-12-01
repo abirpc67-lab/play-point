@@ -14,6 +14,7 @@ success/failure to the caller.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime
 from decimal import Decimal
@@ -105,8 +106,15 @@ async def post_payment_success(
     Sends the screenshot with the text as caption when a proof photo
     exists, otherwise a text-only message. Never raises — returns False
     when there is no bot, no group, or the send fails.
+
+    Retries once after a short pause: the 1 Dec 12:25 deposit approval
+    produced no group post and Render's logs for that 4-hour window are
+    gone, so a transient Telegram failure could never be diagnosed —
+    a retry makes one-off failures far less likely, and every attempt
+    is now logged (success included) so the next miss leaves a trace.
     """
     if bot is None:
+        logger.warning("group payment post skipped (kind=%s ref=%s): no bot", kind, ref)
         return False
     try:
         chat_id = payment_proof_group_id()
@@ -114,11 +122,23 @@ async def post_payment_success(
             kind, ref, amount, method_name, account_number, reference, when
         )
         photo = _resolve_proof_file(proof_path)
-        if photo is not None:
-            await bot.send_photo(chat_id, FSInputFile(str(photo)), caption=text)
-        else:
-            await bot.send_message(chat_id, text)
-        return True
+        for attempt in (1, 2):
+            try:
+                if photo is not None:
+                    await bot.send_photo(chat_id, FSInputFile(str(photo)), caption=text)
+                else:
+                    await bot.send_message(chat_id, text)
+                logger.info(
+                    "group payment post sent (kind=%s ref=%s chat=%s attempt=%s)",
+                    kind, ref, chat_id, attempt)
+                return True
+            except Exception:  # noqa: BLE001 — retry once, then give up
+                logger.warning(
+                    "group payment post failed (kind=%s ref=%s chat=%s attempt=%s)",
+                    kind, ref, chat_id, attempt, exc_info=True)
+                if attempt == 1:
+                    await asyncio.sleep(2)
+        return False
     except Exception:  # noqa: BLE001 — group post must never break approvals
         logger.warning("group payment post failed (kind=%s ref=%s)", kind, ref, exc_info=True)
         return False

@@ -165,3 +165,39 @@ async def test_post_no_bot_returns_false():
         None, kind="order", ref="PP-1", amount=Decimal("10"),
     )
     assert ok is False
+
+
+class FlakyBot(FakeBot):
+    """Fails the first ``fail_times`` sends, then works."""
+
+    def __init__(self, fail_times: int):
+        super().__init__(fail=False)
+        self.fail_times = fail_times
+        self.attempts = 0
+
+    async def send_message(self, chat_id, text, reply_markup=None):
+        self.attempts += 1
+        if self.attempts <= self.fail_times:
+            raise RuntimeError("telegram down (transient)")
+        self.sent_messages.append((chat_id, text))
+
+
+async def test_post_retries_once_then_succeeds():
+    bot = FlakyBot(fail_times=1)
+    ok = await group_posts_svc.post_payment_success(
+        bot, kind="deposit", ref="#1", amount=Decimal("8552"),
+    )
+    assert ok is True
+    assert bot.attempts == 2
+    assert len(bot.sent_messages) == 1
+    assert bot.sent_messages[0][0] == PROOF_GROUP
+
+
+async def test_post_retries_then_gives_up():
+    bot = FlakyBot(fail_times=99)
+    ok = await group_posts_svc.post_payment_success(
+        bot, kind="deposit", ref="#1", amount=Decimal("8552"),
+    )
+    assert ok is False
+    assert bot.attempts == 2
+    assert bot.sent_messages == []
