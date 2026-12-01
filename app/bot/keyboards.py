@@ -308,11 +308,16 @@ def admin_request_keyboard(kind: str, req_id: int) -> InlineKeyboardMarkup:
         ],
     ]
     if kind == "fa":
-        # Free accounts: quick code request (default 6-digit code — the
-        # dashboard form offers the full choice of code types + a note)
-        # and a wrong-password button (bot auto-asks for a new password).
+        # Free accounts: one-tap code request per code type (smart
+        # batch 3 #30) and a wrong-password button (bot auto-asks for
+        # a new password).
         rows.append([
-            InlineKeyboardButton(text="🔑 Code চাই", callback_data=f"admin:{kind}:code:{req_id}"),
+            InlineKeyboardButton(text="🔢 OTP", callback_data=f"admin:{kind}:code:otp:{req_id}"),
+            InlineKeyboardButton(text="📱 Yes", callback_data=f"admin:{kind}:code:approve:{req_id}"),
+        ])
+        rows.append([
+            InlineKeyboardButton(text="🔑 Backup", callback_data=f"admin:{kind}:code:backup:{req_id}"),
+            InlineKeyboardButton(text="❓ Other", callback_data=f"admin:{kind}:code:other:{req_id}"),
         ])
         rows.append([
             InlineKeyboardButton(text="❌ Password ভুল", callback_data=f"admin:{kind}:badpass:{req_id}"),

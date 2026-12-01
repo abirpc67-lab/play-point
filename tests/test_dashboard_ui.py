@@ -575,3 +575,60 @@ async def test_low_balance_alert_on_withdrawal_approve(tmp_path):
         assert any("100 BDT" in text for _, text in fake.sent), fake.sent
     finally:
         await eng.dispose()
+
+
+async def test_free_account_one_tap_code_buttons(tmp_path):
+    """Smart batch 3 #30: the FA detail page offers one button per
+    code type (OTP / Yes / Backup / Other) — no dropdown."""
+    from app.services import free_accounts as free_acct_svc  # noqa: PLC0415
+    from tests.conftest import make_sell_product  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        async with factory() as s:
+            user = await make_user(s, telegram_id=771, username="buyerone")
+            product = await make_sell_product(s, kind="play_credit")
+            req = await free_acct_svc.create_request(
+                s, user, product.id, "a@gmail.com", "pw123")
+            await s.commit()
+            req_id = req.id
+        resp = client.get(f"/free-accounts/{req_id}")
+        assert resp.status_code == 200, resp.text
+        assert 'name="code_type" value="otp"' in resp.text
+        assert 'name="code_type" value="approve"' in resp.text
+        assert 'name="code_type" value="backup"' in resp.text
+        assert 'name="code_type" value="other"' in resp.text
+        assert '<select name="code_type">' not in resp.text
+        resp = client.post(
+            f"/free-accounts/{req_id}/request-code",
+            data={"code_type": "backup", "note": ""}, follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        async with factory() as s:
+            pending = await free_acct_svc.get_pending_code_request(s, user.id)
+            assert pending is not None and pending.code_type == "backup"
+    finally:
+        await eng.dispose()
+
+
+async def test_price_change_announces_to_main_group(tmp_path):
+    """Smart batch 3 #34: changing a price on the Pricing page posts
+    the new price to the Main group."""
+    from app.services import products as products_svc  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        async with factory() as s:
+            product = await products_svc.create_product(s, "Test Pack", "buy")
+            await s.commit()
+            pid = product.id
+        resp = client.post("/pricing/add",
+                           data={"product_id": str(pid), "buy_price": "55",
+                                 "sell_rate": "", "min_qty": "", "max_qty": ""},
+                           follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        assert any(chat == -5362892194 and "Test Pack" in text and "55" in text
+                   for chat, text in fake.sent), fake.sent
+    finally:
+        await eng.dispose()

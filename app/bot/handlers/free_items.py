@@ -22,6 +22,7 @@ after it is saved, and the password is shown only to admins.
 from __future__ import annotations
 
 from aiogram import F, Router
+from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
@@ -256,19 +257,33 @@ async def cb_free_pp_send_code(
     await answer_or_edit(callback, t("free_code_ask_code", lang), back_home_keyboard(lang))
 
 
-@router.message(FreeAccountStates.waiting_code)
-async def msg_free_pp_code(message: Message, lang: str, session_factory, state: FSMContext):
-    """Save the login code the user typed, delete it from the chat
-    (like the password), and forward it to the admins."""
+@router.message(
+    StateFilter(None, FreeAccountStates.waiting_code),
+    F.text.regexp(r"^\d{6}$"),
+)
+async def msg_free_pp_code_auto(
+    message: Message, db_user, lang: str, session_factory, state: FSMContext,
+):
+    """Smart batch 3 #28: a 6-digit message from a user with a pending
+    code request IS the code — no button tap needed. The user just
+    types the code and the bot catches it. Only matches when the user
+    is idle or already waiting for a code, so a 6-digit quantity in a
+    buy/sell flow is never swallowed."""
     code = (message.text or "").strip()
-    data = await state.get_data()
-    req_id = data.get("code_req_id")
-    if not code or not req_id:
-        await message.answer(t("free_code_ask_code", lang))
+    async with session_factory() as session:
+        req = await free_acct_svc.get_pending_code_request(session, db_user.id)
+    if req is None:
         return
+    await _submit_code(message, req.id, code, lang, state, session_factory)
+
+
+async def _submit_code(message: Message, req_id: int, code: str, lang: str,
+                       state: FSMContext, session_factory) -> None:
+    """Save a typed login code, delete it from the chat (like the
+    password) and forward it to the admins."""
     try:
         async with session_factory() as session:
-            req = await free_acct_svc.submit_code(session, int(req_id), code)
+            req = await free_acct_svc.submit_code(session, req_id, code)
             from app.models import User as _User
             user = await session.get(_User, req.user_id)
     except (ValidationError, ValueError) as exc:
@@ -291,6 +306,19 @@ async def msg_free_pp_code(message: Message, lang: str, session_factory, state: 
           type_label=type_label, code=code),
         reply_markup=admin_request_keyboard("fa", req.id),
     )
+
+
+@router.message(FreeAccountStates.waiting_code)
+async def msg_free_pp_code(message: Message, lang: str, session_factory, state: FSMContext):
+    """Save the login code the user typed, delete it from the chat
+    (like the password), and forward it to the admins."""
+    code = (message.text or "").strip()
+    data = await state.get_data()
+    req_id = data.get("code_req_id")
+    if not code or not req_id:
+        await message.answer(t("free_code_ask_code", lang))
+        return
+    await _submit_code(message, int(req_id), code, lang, state, session_factory)
 
 
 @router.callback_query(F.data.startswith("free:pp:new_password:"))

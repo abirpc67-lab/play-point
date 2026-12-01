@@ -55,3 +55,28 @@ def test_welcome_text_escapes_name():
     text = welcome_h.build_welcome_text("<b>NotBold</b>", 771)
     assert "<b>NotBold</b>" not in text
     assert "&lt;b&gt;NotBold&lt;/b&gt;" in text
+
+
+class FakeBotCounter:
+    def __init__(self, count):
+        self.count = count
+
+    async def get_chat_member_count(self, chat_id):
+        return self.count
+
+
+async def test_milestone_post_at_100_members():
+    """Smart batch 3 #35: the 100th member gets a celebration post
+    right after their welcome."""
+    msg = FakeWelcomeMessage(welcome_h.MAIN_GROUP_CHAT_ID, [_member(771, "Rahim")])
+    msg.bot = FakeBotCounter(100)
+    await welcome_h.welcome_new_members(msg)
+    assert len(msg.sent) == 2
+    assert "100 members" in msg.sent[1][0]
+
+
+async def test_no_milestone_below_100():
+    msg = FakeWelcomeMessage(welcome_h.MAIN_GROUP_CHAT_ID, [_member(771, "Rahim")])
+    msg.bot = FakeBotCounter(99)
+    await welcome_h.welcome_new_members(msg)
+    assert len(msg.sent) == 1

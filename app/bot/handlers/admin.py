@@ -404,15 +404,21 @@ async def cb_admin_free_account_view(callback: CallbackQuery, lang: str, session
 
 @router.callback_query(F.data.startswith("admin:fa:code:"))
 async def cb_admin_free_account_code(callback: CallbackQuery, lang: str, session_factory):
-    """Quick code request from the admin DM (default: 6-digit code — the
-    dashboard form offers the full choice of code types + a note)."""
+    """One-tap code request from the admin DM (smart batch 3 #30):
+    the button names the code type (OTP / Yes / Backup / Other).
+    The old single-button format (admin:fa:code:{id}) still works
+    and defaults to OTP."""
     if not await _check_admin(callback, session_factory, "finance.approve"):
         await _deny(callback, lang)
         return
-    req_id = int(callback.data.split(":")[3])
+    parts = callback.data.split(":")
+    if len(parts) == 5 and parts[3] in free_acct_svc.CODE_TYPES:
+        code_type, req_id = parts[3], int(parts[4])
+    else:
+        code_type, req_id = "otp", int(parts[3])
     try:
         async with session_factory() as session:
-            req = await free_acct_svc.request_code(session, req_id, callback.from_user.id, "otp")
+            req = await free_acct_svc.request_code(session, req_id, callback.from_user.id, code_type)
             user = await session.get(User, req.user_id)
     except (ValidationError, AlreadyProcessedError) as exc:
         await callback.answer(str(exc), show_alert=True)

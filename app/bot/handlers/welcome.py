@@ -57,3 +57,17 @@ async def welcome_new_members(message: Message) -> None:
             build_welcome_text(member.first_name, member.id),
             parse_mode="HTML",
         )
+    # Milestone celebration (smart batch 3 #35): every 100th member.
+    try:
+        count = await message.bot.get_chat_member_count(message.chat.id)
+    except Exception:
+        return
+    if count and count % 100 == 0:
+        try:
+            await message.answer(
+                f"🎉🎉 {count} members! PLAY POINT family keeps growing — "
+                "thank you all! 🎮\n"
+                f"🎉🎉 {count} জন member! PLAY POINT পরিবার বড় হচ্ছে — ধন্যবাদ সবাইকে!",
+            )
+        except Exception:
+            return

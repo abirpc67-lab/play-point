@@ -1811,8 +1811,23 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                     min_qty=min_qty.strip() or None,
                     max_qty=max_qty.strip() or None,
                 )
+                product = await session.get(Product, pid)
+                price = await products_svc.get_active_price(session, pid)
         except (ValueError, AlreadyProcessedError) as exc:
             return await pricing_page(request, error=str(exc))
+        # Price-change announcement (smart batch 3 #34): the Main group
+        # hears about new/changed prices right away.
+        if bot is not None and product is not None and price is not None:
+            buy_txt = f"Buy {money_str(price.buy_price)} BDT" if price.buy_price is not None else None
+            sell_txt = f"Sell {money_str(price.sell_rate)} BDT" if price.sell_rate is not None else None
+            parts = " • ".join(p for p in (buy_txt, sell_txt) if p)
+            try:
+                await bot.send_message(
+                    group_posts_svc.main_group_chat_id(),
+                    f"💰 Price update — {product.name}\n{parts}\n🛒 Order now: @playpointbd_official_bot",
+                )
+            except Exception as exc:  # noqa: BLE001 - best effort
+                logger.warning("price announce failed: %s", exc)
         return RedirectResponse("/pricing", status_code=303)
 
     # ---------------------------------------------------------------- transactions

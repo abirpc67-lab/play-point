@@ -347,3 +347,73 @@ async def test_web_free_accounts_reject(tmp_path):
         assert "rejected" in fake.sent[0][1]
     finally:
         await eng.dispose()
+
+
+class _FakeState:
+    def __init__(self):
+        self.data = {}
+        self.cleared = False
+
+    async def get_data(self):
+        return dict(self.data)
+
+    async def update_data(self, **kwargs):
+        self.data.update(kwargs)
+
+    async def set_state(self, state):
+        self.data["_state"] = state
+
+    async def clear(self):
+        self.cleared = True
+        self.data = {}
+
+
+class _FakeCodeMessage:
+    def __init__(self, text, bot):
+        self.text = text
+        self.bot = bot
+        self.deleted = False
+        self.answers: list[str] = []
+
+    async def delete(self):
+        self.deleted = True
+
+    async def answer(self, text, **kwargs):
+        self.answers.append(text)
+
+
+async def test_auto_detect_code_from_plain_6_digit_message(session_factory):
+    """Smart batch 3 #28: a plain 6-digit message from a user with a
+    pending code request IS the code — no button tap needed."""
+    from app.bot.handlers import free_items as free_items_h  # noqa: PLC0415
+
+    user, product = await _seed(session_factory)
+    async with session_factory() as s:
+        req = await free_acct_svc.create_request(s, user, product.id, "a@gmail.com", "pw")
+        await free_acct_svc.request_code(s, req.id, 8502501681, "otp")
+        await s.commit()
+        req_id = req.id
+    fake_bot = _GroupFakeBot()
+    msg = _FakeCodeMessage("482917", fake_bot)
+    state = _FakeState()
+    await free_items_h.msg_free_pp_code_auto(msg, user, "en", session_factory, state)
+    assert msg.deleted is True
+    assert state.cleared is True
+    assert any("sent" in a.lower() or "পাঠানো" in a for a in msg.answers)
+    async with session_factory() as s:
+        req = await free_acct_svc.get_request(s, req_id)
+        assert req.code_value == "482917"
+
+
+async def test_auto_detect_ignores_code_without_pending_request(session_factory):
+    """Smart batch 3 #28: a 6-digit message with NO pending code
+    request is ignored — nothing is stored."""
+    from app.bot.handlers import free_items as free_items_h  # noqa: PLC0415
+
+    user, product = await _seed(session_factory)
+    fake_bot = _GroupFakeBot()
+    msg = _FakeCodeMessage("482917", fake_bot)
+    state = _FakeState()
+    await free_items_h.msg_free_pp_code_auto(msg, user, "en", session_factory, state)
+    assert msg.deleted is False
+    assert msg.answers == []

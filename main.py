@@ -24,6 +24,7 @@ from app.config import get_settings
 from app.database import close_db, get_engine, get_session_factory, init_db
 from app.security import mask_secret
 from app.services import admin as admin_svc
+from app.services import scheduler as scheduler_svc
 from app.web.admin_app import create_admin_app
 
 LOG_DIR = Path("logs")
@@ -104,7 +105,11 @@ async def main() -> int:
             pass
 
     try:
-        await asyncio.gather(dp.start_polling(bot), server.serve())
+        await asyncio.gather(
+            dp.start_polling(bot),
+            server.serve(),
+            scheduler_svc.run_scheduler(bot, session_factory, settings),
+        )
     finally:
         await close_db()
         logger.info("PLAY POINT stopped.")
