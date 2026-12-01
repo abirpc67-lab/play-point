@@ -47,6 +47,21 @@
   <button type="submit">💾 Save note</button>
 </form>
 {% endif %}
+{% if user_profile %}
+<h2>⭐ Rating &amp; 🎂 Birthday · রেটিং ও জন্মদিন</h2>
+<form method="post" action="/users/{{ user_profile.id }}/stars" class="form">
+  <label>Star rating (0 = not rated)<select name="stars">
+    {% for n in range(0, 6) %}
+    <option value="{{ n }}"{% if user_profile.stars == n %} selected{% endif %}>{% for _ in range(n) %}⭐{% endfor %}{% if n == 0 %}— no rating{% endif %} ({{ n }}/5)</option>
+    {% endfor %}
+  </select></label>
+  <button type="submit">💾 Save rating</button>
+</form>
+<form method="post" action="/users/{{ user_profile.id }}/birthday" class="form">
+  <label>Birthday (the bot sends a wish on the day)<input type="date" name="birthday" value="{{ user_profile.birthday or '' }}"></label>
+  <button type="submit">💾 Save birthday</button>
+</form>
+{% endif %}
 {% if free_account %}
 <h2>Steps · ধাপগুলো</h2>
 <ol class="steps">

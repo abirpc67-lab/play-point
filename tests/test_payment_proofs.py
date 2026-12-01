@@ -146,10 +146,10 @@ async def test_create_buy_order_and_deposit_store_proof_path(session):
 
 # ---------------------------------------------------------------- buy screenshot flow
 
-async def test_buy_reference_asks_for_screenshot(fake_state):
+async def test_buy_reference_asks_for_screenshot(session_factory, fake_state):
     from app.bot.handlers import buy as buy_h  # noqa: PLC0415
     msg = FakeMessage(text="AB12CD34EF", user_id=662)
-    await buy_h.buy_reference(msg, lang="en", state=fake_state)
+    await buy_h.buy_reference(msg, lang="en", state=fake_state, session_factory=session_factory)
     assert fake_state.state == BuyStates.screenshot
     assert "screenshot" in msg.sent[-1][0].lower()
 
@@ -193,12 +193,12 @@ async def test_buy_screenshot_photo_downloads_tmp(session, session_factory, fake
 
 # ---------------------------------------------------------------- deposit screenshot flow
 
-async def test_deposit_reference_asks_for_screenshot(session, fake_state):
+async def test_deposit_reference_asks_for_screenshot(session, session_factory, fake_state):
     from app.bot.handlers import wallet as wallet_h  # noqa: PLC0415
     method = await make_method(session)
     fake_state.data = {"method_id": str(method.id), "amount": "500"}
     msg = FakeMessage(text="76EDB575", user_id=663)
-    await wallet_h.deposit_reference(msg, lang="en", state=fake_state)
+    await wallet_h.deposit_reference(msg, lang="en", state=fake_state, session_factory=session_factory)
     assert fake_state.state == DepositStates.screenshot
     assert "screenshot" in msg.sent[-1][0].lower()
 

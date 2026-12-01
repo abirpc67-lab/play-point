@@ -77,6 +77,38 @@
       });
     }).catch(function () { /* badges are a nicety — ignore failures */ });
 
+    /* Overview auto-refresh (smart batch 4 #43): every 60s, refresh the
+       stat-card numbers in place from /api/overview.json. The pending
+       count is the tripwire — when it changes, the attention list
+       (server-rendered) is stale, so the page reloads once. */
+    var statCards = document.getElementById("pp-stat-cards");
+    var refreshNote = document.getElementById("pp-auto-refresh");
+    if (statCards) {
+      var lastPending = null;
+      function refreshOverview() {
+        fetch("/api/overview.json").then(function (r) { return r.json(); }).then(function (data) {
+          if (!data || !data.cards) return;
+          if (lastPending === null) lastPending = data.pending;
+          statCards.querySelectorAll(".card").forEach(function (card) {
+            var label = card.querySelector(".card-label");
+            var value = card.querySelector(".card-value");
+            if (label && value && data.cards[label.textContent.trim()] !== undefined) {
+              value.textContent = data.cards[label.textContent.trim()];
+            }
+          });
+          if (refreshNote) {
+            var now = new Date();
+            var hh = String(now.getHours()).padStart(2, "0");
+            var mm = String(now.getMinutes()).padStart(2, "0");
+            var ss = String(now.getSeconds()).padStart(2, "0");
+            refreshNote.textContent = "🔄 Auto-refresh on — last updated " + hh + ":" + mm + ":" + ss + ".";
+          }
+          if (data.pending !== lastPending) { window.location.reload(); }
+        }).catch(function () { /* auto-refresh is a nicety — ignore failures */ });
+      }
+      setInterval(refreshOverview, 60000);
+    }
+
     /* Copy-to-clipboard buttons on detail pages (TrxID, Telegram ID…). */
     document.querySelectorAll(".copy-btn").forEach(function (btn) {
       btn.addEventListener("click", function () {

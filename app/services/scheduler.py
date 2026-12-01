@@ -11,24 +11,33 @@ One background task, waking every 5 minutes, that sends:
 - #17 pile-up alert DM to the admins when work piles up (6+ pending
   items, or anything waiting over 24 hours) — at most once per 6 hours.
 
-Last-run markers live in SystemSetting, so a bot restart never
-double-sends for the same day. Every send is best-effort: a Telegram
-failure is logged and never crashes the bot.
+Smart batch 4 adds three more jobs to the same tick:
+- #40 weekly backup — Sundays 22:00 Dhaka: copy the SQLite DB into
+  <db_dir>/backups/, keep the last 4 weekly copies.
+- #49 scheduled announcements — every tick: announcements whose
+  scheduled time arrived are posted to the Main group and activated.
+- #50 birthday wishes — 07:00 Dhaka: DM every active user whose
+  birthday is today (month/day), in their language.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import shutil
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 
+from app.i18n import t
 from app.models import (
+    Announcement,
     DepositRequest,
     FreeAccountRequest,
     Order,
+    User,
     UserMessage,
     WithdrawalRequest,
 )
@@ -100,6 +109,17 @@ async def daily_report_text(session) -> str:
     ]
     if pending["oldest"] is not None:
         lines.append(f"• Oldest waiting: {_waiting_str(pending['oldest'])}")
+    # Smart batch 4 #50 — birthdays today, so the admins know who got a wish.
+    today_dhaka = datetime.now(DHAKA).date()
+    rows = (await session.execute(
+        select(User).where(User.status == "active", User.birthday.is_not(None))
+    )).scalars().all()
+    names = [u.first_name or u.username or str(u.telegram_id) for u in rows
+             if u.birthday is not None and u.birthday.month == today_dhaka.month
+             and u.birthday.day == today_dhaka.day]
+    if names:
+        lines.append("")
+        lines.append(f"🎂 Birthdays today: {', '.join(names)}")
     return "\n".join(lines)
 
 
@@ -179,6 +199,80 @@ async def _send_admins(bot, settings, text: str) -> None:
             logger.warning("scheduler: failed to DM admin %s: %s", tid, exc)
 
 
+def _db_path(settings) -> Path | None:
+    """SQLite file path from the settings URL, or None for Postgres."""
+    url = settings.database_url
+    if not url.startswith("sqlite"):
+        return None
+    return Path(url.split("sqlite+aiosqlite:///")[-1].split("?")[0])
+
+
+def weekly_backup(settings, now: datetime) -> str | None:
+    """#40: copy the SQLite DB into <db_dir>/backups/ and keep the last
+    4 weekly copies. Returns the copy path, or None when there is
+    nothing to back up (Postgres, or the file is missing)."""
+    path = _db_path(settings)
+    if path is None or not path.exists():
+        return None
+    folder = path.parent / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / f"play_point-{now.strftime('%Y-%m-%d')}.db"
+    shutil.copyfile(path, dest)
+    keep = sorted(folder.glob("play_point-*.db"), key=lambda p: p.name)[-4:]
+    for old in folder.glob("play_point-*.db"):
+        if old not in keep:
+            old.unlink(missing_ok=True)
+    return str(dest)
+
+
+async def send_birthday_wishes(bot, session, today) -> list[str]:
+    """#50: DM every active user whose birthday is today (month/day
+    match, year ignored). Returns the names that got a wish."""
+    users = (await session.execute(
+        select(User).where(User.status == "active", User.birthday.is_not(None))
+    )).scalars().all()
+    wished: list[str] = []
+    for user in users:
+        b = user.birthday
+        if b is not None and b.month == today.month and b.day == today.day:
+            try:
+                await bot.send_message(
+                    user.telegram_id, t("birthday_wish", user.language or "en"))
+                wished.append(user.first_name or user.username or str(user.telegram_id))
+            except Exception as exc:  # noqa: BLE001 - best effort
+                logger.warning("scheduler: birthday DM failed for %s: %s", user.telegram_id, exc)
+    return wished
+
+
+async def send_scheduled_announcements(bot, session) -> list[str]:
+    """#49: post every announcement whose scheduled time arrived to
+    the Main group and activate it (so the bot menu shows it too).
+    sent_at guards against double-posting."""
+    due = (await session.execute(
+        select(Announcement).where(
+            Announcement.is_active.is_(False),
+            Announcement.scheduled_at.is_not(None),
+            Announcement.sent_at.is_(None),
+            Announcement.scheduled_at <= utcnow(),
+        )
+    )).scalars().all()
+    posted: list[str] = []
+    for row in due:
+        try:
+            await bot.send_message(
+                group_posts_svc.main_group_chat_id(),
+                f"📢 {row.title}\n\n{row.body}")
+        except Exception as exc:  # noqa: BLE001 - best effort
+            logger.warning("scheduler: scheduled announcement %s failed: %s", row.id, exc)
+            continue
+        row.is_active = True
+        row.sent_at = utcnow()
+        posted.append(row.title)
+    if posted:
+        await session.commit()
+    return posted
+
+
 async def _send_group(bot, chat_id: int, text: str) -> None:
     try:
         await bot.send_message(chat_id, text)
@@ -231,6 +325,27 @@ async def tick_once(bot, session_factory, settings, now: datetime | None = None)
                 await admin_svc.set_setting(
                     session, "scheduler_last_pileup_alert", utcnow().isoformat())
                 ran.append("pileup_alert")
+        # #49 scheduled announcements — every tick; sent_at guards doubles.
+        posted = await send_scheduled_announcements(bot, session)
+        if posted:
+            ran.append("scheduled_announcements")
+        # #50 birthday wishes — 07:00 or later, once per day.
+        last_birthday = await admin_svc.get_setting(session, "scheduler_last_birthday", "")
+        if last_birthday != today and now.hour >= 7:
+            wished = await send_birthday_wishes(bot, session, now.date())
+            await admin_svc.set_setting(session, "scheduler_last_birthday", today)
+            if wished:
+                ran.append("birthday_wishes")
+        last_backup = await admin_svc.get_setting(session, "scheduler_last_backup", "")
+    # #40 weekly backup — Sunday 22:00 or later (Monday catch-up),
+    # once per ISO week. File copy, no DB session needed.
+    if last_backup != week and ((now.weekday() == 6 and now.hour >= 22)
+                               or now.weekday() == 0):
+        dest = weekly_backup(settings, now)
+        if dest is not None:
+            async with session_factory() as session:
+                await admin_svc.set_setting(session, "scheduler_last_backup", week)
+            ran.append("weekly_backup")
     return ran
 
 

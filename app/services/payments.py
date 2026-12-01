@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from app.models import (
     DepositRequest,
+    Order,
     PaymentMethod,
     PaymentSubmission,
     User,
@@ -22,6 +23,24 @@ from app.services.wallet import get_or_create_wallet
 from app.utils import to_decimal
 
 MIN_WITHDRAWAL_BDT = Decimal("10")  # owner order 1 Dec 2026: minimum withdrawal 10 BDT
+
+
+async def reference_used(session, reference: str) -> bool:
+    """Smart batch 4 #41 — has this TrxID already been used in a deposit
+    or an order? A reused TrxID is almost always a typo or a fraud
+    attempt. Case-insensitive exact match (TrxIDs are mixed-case)."""
+    ref = (reference or "").strip()
+    if not ref:
+        return False
+    dep = (await session.execute(
+        select(DepositRequest.id).where(DepositRequest.payment_reference.ilike(ref)).limit(1)
+    )).scalar_one_or_none()
+    if dep is not None:
+        return True
+    order = (await session.execute(
+        select(Order.id).where(Order.payment_reference.ilike(ref)).limit(1)
+    )).scalar_one_or_none()
+    return order is not None
 
 
 async def list_payment_methods(session, active_only: bool = True) -> list[PaymentMethod]:

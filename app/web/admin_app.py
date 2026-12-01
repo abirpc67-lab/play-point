@@ -10,11 +10,13 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import re
 import shutil
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote_plus
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
@@ -34,10 +36,12 @@ from app.models import (
     Coupon,
     DepositRequest,
     FreeAccountRequest,
+    FreeVpnStock,
     Notification,
     Order,
     OrderStatusHistory,
     PaymentMethod,
+    PriceChangeLog,
     Product,
     ProductPrice,
     Receipt,
@@ -47,6 +51,7 @@ from app.models import (
     Transaction,
     User,
     UserMessage,
+    UserPayoutAccount,
     Wallet,
     WalletLedger,
     WithdrawalRequest,
@@ -89,6 +94,7 @@ MODULES = [
     ("Payment Methods", "/payment-methods", "💳"),
     ("Products", "/products", "📦"),
     ("Pricing", "/pricing", "💰"),
+    ("Price History", "/price-history", "📜"),
     ("Transactions", "/transactions", "🧾"),
     ("Cancellations", "/cancellations", "🚫"),
     ("Announcements", "/announcements", "📢"),
@@ -293,6 +299,42 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         except Exception:
             logger.warning("nav badges failed", exc_info=True)
         return badges
+
+    @app.get("/api/overview.json")
+    async def overview_json(request: Request):
+        """Smart batch 4 #43 — live numbers for the overview auto-refresh:
+        the 12 stat-card values by label, plus the total pending count.
+        The JS poller updates the cards in place and reloads the page
+        only when the pending count changed (so the attention list,
+        which is server-rendered, stays fresh too)."""
+        if not request.session.get("admin_tid"):
+            return {}
+        async with session_factory() as session:
+            stats = await admin_svc.admin_stats(session)
+            pending = (stats["pending_orders"] + stats["pending_deposits"]
+                       + stats["pending_withdrawals"])
+            fas = (await session.execute(
+                select(func.count()).select_from(FreeAccountRequest).where(
+                    FreeAccountRequest.status == "pending"))).scalar_one()
+            unread = (await session.execute(
+                select(func.count()).select_from(UserMessage).where(
+                    UserMessage.is_read.is_(False)))).scalar_one()
+            pending += int(fas) + int(unread)
+        cards = {
+            "Total Users": stats["users"],
+            "Active Users": stats["active_users"],
+            "Total Orders": stats["orders"],
+            "Pending Orders": stats["pending_orders"],
+            "Completed Orders": stats["completed_orders"],
+            "Buy Orders": stats["buy_orders"],
+            "Sell Orders": stats["sell_orders"],
+            "Pending Deposits": stats["pending_deposits"],
+            "Pending Withdrawals": stats["pending_withdrawals"],
+            "Total Credits (BDT)": stats["total_credits"],
+            "Total Debits (BDT)": stats["total_debits"],
+            "Orders Today": stats["daily_orders"],
+        }
+        return {"cards": cards, "pending": pending}
 
     def _csv_response(filename: str, header: list[str], rows: list[list]) -> Response:
         """Download a list as a CSV file (v3 export buttons)."""
@@ -510,6 +552,26 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                     "approve_url": None,
                     "reject_url": None,
                 }))
+            # Smart batch 4 #51 — low stock alert: the free-item stock
+            # table has rows but nothing left to give away. Sorted first
+            # (datetime.min) because it is an alert, not a waiting item.
+            # (The Avira flow is a link, not stock — with 0 stock rows
+            # this never fires, which is correct: nothing to alert on.)
+            stock_total = (await session.execute(
+                select(func.count()).select_from(FreeVpnStock))).scalar_one()
+            stock_avail = (await session.execute(
+                select(func.count()).select_from(FreeVpnStock).where(
+                    FreeVpnStock.status == "available"))).scalar_one()
+            if stock_total > 0 and stock_avail == 0:
+                attention_raw.append((datetime.min.replace(tzinfo=timezone.utc), {
+                    "kind": "⚠️ Stock", "title": "Free item out of stock",
+                    "subtitle": "Avira Phantom VPN — no accounts left to give away",
+                    "amount": "0 left",
+                    "detail_url": "/free-accounts",
+                    "proof_url": None,
+                    "approve_url": None,
+                    "reject_url": None,
+                }))
             attention_raw.sort(key=lambda pair: _as_aware(pair[0]) or datetime.min.replace(tzinfo=timezone.utc))
             attention = [item for _, item in attention_raw[:15]]
         cards = [
@@ -577,6 +639,25 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                     direct = await users_svc.get_user_by_telegram(session, int(query))
                     if direct is not None and all(u.id != direct.id for u in results["users"]):
                         results["users"] = [direct, *results["users"]]
+                    # Smart batch 4 #37 — phone-number search: a payout
+                    # number or a withdrawal account number belongs to a
+                    # user, so those users surface in the results too.
+                    if len(query) >= 6:
+                        payout_ids = (await session.execute(
+                            select(UserPayoutAccount.user_id).where(
+                                UserPayoutAccount.account_number.ilike(like))
+                        )).scalars().all()
+                        wd_ids = (await session.execute(
+                            select(WithdrawalRequest.user_id).where(
+                                WithdrawalRequest.account_number.ilike(like))
+                        )).scalars().all()
+                        seen = {u.id for u in results["users"]}
+                        for uid in [*payout_ids, *wd_ids]:
+                            if uid not in seen:
+                                u = await session.get(User, uid)
+                                if u is not None:
+                                    results["users"].append(u)
+                                    seen.add(uid)
         return render(request, "search.html", title="Search", q=query, **results)
 
     @app.get("/top-customers", response_class=HTMLResponse)
@@ -688,6 +769,26 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 payout_lines.append(
                     f"{m.name if m else '-'}: {row.account_number}"
                 )
+            # Smart batch 4 #42 — user 360: message history + free
+            # account requests, so everything about this user is on
+            # this one screen.
+            msgs = (await session.execute(
+                select(UserMessage).where(UserMessage.user_id == user.id)
+                .order_by(UserMessage.id.desc()).limit(10))).scalars().all()
+            fa_reqs = (await session.execute(
+                select(FreeAccountRequest).where(FreeAccountRequest.user_id == user.id)
+                .order_by(FreeAccountRequest.id.desc()).limit(10))).scalars().all()
+            fa_rows = []
+            for fa in fa_reqs:
+                fa_product = await session.get(Product, fa.product_id) if fa.product_id else None
+                fa_rows.append({
+                    "id": f"FA-{fa.id}",
+                    "country": fa_product.name if fa_product else "—",
+                    "email": fa.email,
+                    "status": fa.status,
+                    "created": _fmt(fa.created_at),
+                    "url": f"/free-accounts/{fa.id}",
+                })
         done = sum(1 for o in all_orders if o.status in ("approved", "completed"))
         pending = sum(1 for o in all_orders if o.status in ("pending", "under_review"))
         buy_total = sum((o.total_amount for o in all_orders if o.kind == "buy"), Decimal("0"))
@@ -705,6 +806,8 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             ("Buy total", f"{money_str(buy_total)} BDT"),
             ("Sell payout total", f"{money_str(sell_payout)} BDT"),
             ("Payout numbers", "; ".join(payout_lines) or "—"),
+            ("⭐ Rating", ("⭐" * (user.stars or 0) + f" ({user.stars}/5)") if user.stars else "—"),
+            ("🎂 Birthday", user.birthday.strftime("%d %b %Y") if user.birthday else "—"),
         ]
         telegram_url = (
             f"https://t.me/{user.username}" if user.username
@@ -712,10 +815,15 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         )
         actions = [("💬 Open in Telegram", telegram_url, False),
                    ("📩 Send ready message", f"/ready-messages?to={user.telegram_id}", False),
+                   ("💬 View messages", f"/messages/{user.id}", False),
                    ("Suspend" if user.status == "active" else "Reactivate",
                     f"/users/{user.id}/{'suspend' if user.status == 'active' else 'reactivate'}", True)]
+        if user.status == "active":
+            # Smart batch 4 #48 — blacklist in one tap (suspends + audits).
+            actions.append(("🚫 Blacklist", f"/users/{user.id}/blacklist", True))
         return render(request, "detail.html", title=f"User {user.telegram_id}",
                       fields=fields, actions=actions, error=error,
+                      user_profile=user,
                       sub_tables=[
                           _table("Recent orders", [("order_number", "Order"), ("kind", "Kind"),
                                                    ("status", "Status"), ("total_amount", "Total")],
@@ -740,6 +848,14 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                                  [{"id": w.id, "amount": money_str(w.amount),
                                    "account": mask_account(w.account_number), "status": w.status,
                                    "created": _fmt(w.created_at), "url": f"/withdrawals/{w.id}"} for w in wds]),
+                          _table("Messages", [("text", "Message"), ("direction", "Direction"),
+                                            ("created", "Created")],
+                                 [{"text": (m.text or "")[:80] or "—", "direction": m.direction,
+                                   "created": _fmt(m.created_at),
+                                   "url": f"/messages/{user.id}"} for m in msgs]),
+                          _table("Free account requests", [("id", "ID"), ("country", "Country"),
+                                                          ("email", "Email"), ("status", "Status"),
+                                                          ("created", "Created")], fa_rows),
                       ])
 
     @app.post("/users/{user_id}/suspend")
@@ -758,6 +874,57 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         try:
             async with session_factory() as session:
                 await users_svc.reactivate_user(session, user_id)
+        except (ValueError, AlreadyProcessedError) as exc:
+            return await user_detail(request, user_id, error=str(exc))
+        return RedirectResponse(f"/users/{user_id}", status_code=303)
+
+    @app.post("/users/{user_id}/stars")
+    async def user_stars(request: Request, user_id: int, stars: str = Form("0")):
+        """Smart batch 4 #47 — admin star rating, 0-5 (0 = not rated)."""
+        await require_perm(request, "users.suspend")
+        try:
+            n = int((stars or "0").strip())
+            if n < 0 or n > 5:
+                raise ValueError("Stars must be 0-5.")
+        except ValueError:
+            return await user_detail(request, user_id, error="Stars must be 0-5.")
+        async with session_factory() as session:
+            user = await session.get(User, user_id)
+            if user is None:
+                raise HTTPException(404, "user not found")
+            user.stars = n
+            await session.commit()
+        return RedirectResponse(f"/users/{user_id}", status_code=303)
+
+    @app.post("/users/{user_id}/birthday")
+    async def user_birthday(request: Request, user_id: int, birthday: str = Form("")):
+        """Smart batch 4 #50 — set the user's birthday (YYYY-MM-DD).
+        The scheduler DMs them a wish on the day."""
+        await require_perm(request, "users.suspend")
+        value = (birthday or "").strip()
+        parsed = None
+        if value:
+            try:
+                parsed = date.fromisoformat(value)
+            except ValueError:
+                return await user_detail(request, user_id, error="Birthday must be YYYY-MM-DD.")
+        async with session_factory() as session:
+            user = await session.get(User, user_id)
+            if user is None:
+                raise HTTPException(404, "user not found")
+            user.birthday = parsed
+            await session.commit()
+        return RedirectResponse(f"/users/{user_id}", status_code=303)
+
+    @app.post("/users/{user_id}/blacklist")
+    async def user_blacklist(request: Request, user_id: int):
+        """Smart batch 4 #48 — blacklist in one tap: suspends the user
+        (same as Suspend = Ban) with an audit reason."""
+        tid = await require_perm(request, "users.suspend")
+        try:
+            async with session_factory() as session:
+                await users_svc.suspend_user(
+                    session, user_id, reason=f"Blacklisted by admin {tid}")
         except (ValueError, AlreadyProcessedError) as exc:
             return await user_detail(request, user_id, error=str(exc))
         return RedirectResponse(f"/users/{user_id}", status_code=303)
@@ -1787,6 +1954,33 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                         ("sell_rate", "Sell rate (blank = keep current)"),
                         ("min_qty", "Min qty (blank = keep current)"), ("max_qty", "Max qty (blank = keep current)")])
 
+    @app.get("/price-history", response_class=HTMLResponse)
+    async def price_history_page(request: Request):
+        """Smart batch 4 #38 — who changed which price, when. Rows come
+        from the price_change_log written by products.set_price."""
+        await admin_tid(request)
+        async with session_factory() as session:
+            logs = (await session.execute(
+                select(PriceChangeLog).order_by(PriceChangeLog.id.desc()).limit(200)
+            )).scalars().all()
+            rows = []
+            for log in logs:
+                product = await session.get(Product, log.product_id)
+                rows.append({
+                    "product": product.name if product else f"#{log.product_id}",
+                    "changed_by": str(log.changed_by or "—"),
+                    "old_buy": money_str(log.old_buy_price) if log.old_buy_price is not None else "—",
+                    "new_buy": money_str(log.new_buy_price) if log.new_buy_price is not None else "—",
+                    "old_sell": money_str(log.old_sell_rate) if log.old_sell_rate is not None else "—",
+                    "new_sell": money_str(log.new_sell_rate) if log.new_sell_rate is not None else "—",
+                    "when": _fmt(log.created_at),
+                })
+        return render(request, "table.html", **_table(
+            "Price History", [("product", "Product"), ("changed_by", "Changed by"),
+                            ("old_buy", "Old buy BDT"), ("new_buy", "New buy BDT"),
+                            ("old_sell", "Old sell BDT"), ("new_sell", "New sell BDT"),
+                            ("when", "When")], rows))
+
     @app.post("/pricing/add")
     async def pricing_add(
         request: Request, product_id: str = Form(...), buy_price: str = Form(""),
@@ -1797,7 +1991,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         # reset them — that is how the six Play Points Account rows got
         # Max qty 1000 instead of 10 on 1 Dec (browser left them blank,
         # FastAPI filled the old "1000" default).
-        await require_perm(request, "pricing.manage")
+        tid = await require_perm(request, "pricing.manage")
         try:
             pid = int(product_id.strip())
         except ValueError:
@@ -1810,6 +2004,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                     sell_rate=sell_rate.strip() or None,
                     min_qty=min_qty.strip() or None,
                     max_qty=max_qty.strip() or None,
+                    changed_by=tid,
                 )
                 product = await session.get(Product, pid)
                 price = await products_svc.get_active_price(session, pid)
@@ -1935,19 +2130,39 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 select(Announcement).order_by(Announcement.id.desc()).limit(50)
             )).scalars().all()
         rows = [{"title": a.title, "body": (a.body or "")[:80],
-                 "active": "yes" if a.is_active else "no", "created": _fmt(a.created_at)}
+                 "active": "yes" if a.is_active else "no",
+                 "scheduled": _fmt(a.scheduled_at) if a.scheduled_at else "—",
+                 "sent": _fmt(a.sent_at) if a.sent_at else "—",
+                 "created": _fmt(a.created_at)}
                 for a in rows_db]
         return render(request, "table.html", **_table(
             "Announcements", [("title", "Title"), ("body", "Body"),
-                              ("active", "Active"), ("created", "Created")], rows),
+                              ("active", "Active"), ("scheduled", "Scheduled for"),
+                              ("sent", "Sent at"), ("created", "Created")], rows),
             add_form="/announcements/add",
-            add_fields=[("title", "Title"), ("body", "Message")])
+            add_fields=[("title", "Title"), ("body", "Message"),
+                        ("scheduled_at", "Send at (optional, Dhaka time)",
+                         "datetime-local")])
 
     @app.post("/announcements/add")
-    async def announcement_add(request: Request, title: str = Form(...), body: str = Form(...)):
+    async def announcement_add(request: Request, title: str = Form(...), body: str = Form(...),
+                               scheduled_at: str = Form("")):
         tid = await require_perm(request, "announcements.manage")
+        # Smart batch 4 #49 — a scheduled time (Dhaka, from the
+        # datetime-local input) keeps the announcement hidden until the
+        # scheduler posts it to the Main group at that time. Empty =
+        # immediate, as before (visible in the bot menu right away).
+        when = None
+        if (scheduled_at or "").strip():
+            try:
+                naive = datetime.strptime(scheduled_at.strip(), "%Y-%m-%dT%H:%M")
+            except ValueError:
+                return RedirectResponse("/announcements", status_code=303)
+            dhaka = ZoneInfo("Asia/Dhaka")
+            when = naive.replace(tzinfo=dhaka).astimezone(timezone.utc)
         async with session_factory() as session:
-            session.add(Announcement(title=title.strip(), body=body.strip(), created_by=tid))
+            session.add(Announcement(title=title.strip(), body=body.strip(), created_by=tid,
+                                     is_active=when is None, scheduled_at=when))
             await session.commit()
         return RedirectResponse("/announcements", status_code=303)
 
@@ -2302,12 +2517,41 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         db_path = None
         if db_url.startswith("sqlite"):
             db_path = db_url.split("sqlite+aiosqlite:///")[-1].split("?")[0]
+        # Smart batch 4 #40 — weekly auto-backups (Sundays 22:00, last 4
+        # kept in <db_dir>/backups/), each downloadable.
+        backups = []
+        if db_path:
+            folder = Path(db_path).parent / "backups"
+            if folder.is_dir():
+                for f in sorted(folder.glob("play_point-*.db"), key=lambda p: p.name, reverse=True):
+                    backups.append({
+                        "name": f.name,
+                        "size": f"{f.stat().st_size // 1024} KB",
+                        "url": f"/backup/download/{f.name}",
+                    })
         return render(request, "detail.html", title="Database Backup",
                       fields=[("Database URL", db_url),
                               ("SQLite file", db_path or "— (PostgreSQL target)"),
-                              ("Note", "Backups are taken on demand. For PostgreSQL use pg_dump; for SQLite download the file below.")],
+                              ("Note", "Backups are taken on demand. For PostgreSQL use pg_dump; for SQLite download the file below. Weekly auto-backups (Sundays 22:00, last 4 kept) are listed below.")],
                       actions=[],
-                      downloads=[("Download SQLite database", "/backup/download")] if db_path else [])
+                      downloads=[("Download SQLite database", "/backup/download")] if db_path else [],
+                      sub_tables=[_table("Weekly auto-backups", [("name", "File"), ("size", "Size")], backups)] if backups else [])
+
+    @app.get("/backup/download/{name}")
+    async def backup_download_named(request: Request, name: str):
+        """Download one weekly auto-backup. The name must match the
+        scheduler's pattern exactly — no path traversal."""
+        await require_perm(request, "system.manage")
+        if not re.fullmatch(r"play_point-\d{4}-\d{2}-\d{2}\.db", name or ""):
+            raise HTTPException(400, "invalid backup name")
+        db_url = settings.database_url
+        if not db_url.startswith("sqlite"):
+            raise HTTPException(400, "SQLite backup only; use pg_dump for PostgreSQL")
+        db_path = db_url.split("sqlite+aiosqlite:///")[-1].split("?")[0]
+        path = Path(db_path).parent / "backups" / name
+        if not path.exists():
+            raise HTTPException(404, "backup not found")
+        return FileResponse(str(path), filename=name)
 
     @app.get("/backup/download")
     async def backup_download(request: Request):

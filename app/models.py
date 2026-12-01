@@ -6,11 +6,12 @@ No prices, products, users or balances are ever seeded: a NULL price means
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -49,6 +50,11 @@ class User(Base, TimestampMixin):
     # active | suspended
     join_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # True once the user passed the force-join group check.
+    stars: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Smart batch 4 #47 — admin star rating, 0-5. 0 = not rated.
+    birthday: Mapped[date | None] = mapped_column(Date)
+    # Smart batch 4 #50 — admin sets it on the user profile; the bot
+    # sends a birthday wish on the day. None = unknown.
     referrer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -184,6 +190,24 @@ class ProductPrice(Base, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     product: Mapped["Product"] = relationship("Product", back_populates="prices")
+
+
+class PriceChangeLog(Base, TimestampMixin):
+    """Smart batch 4 #38 — price history. One row per price change
+    (buy and/or sell), written by products.set_price, so the admin can
+    see WHO changed WHICH price and WHEN. The upsert in set_price edits
+    the live row in place, so without this log the old price was lost."""
+
+    __tablename__ = "price_change_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), nullable=False)
+    changed_by: Mapped[int | None] = mapped_column(Integer)
+    # Admin Telegram ID that made the change (None = unknown / script).
+    old_buy_price: Mapped[Decimal | None] = mapped_column(Numeric(19, 4))
+    new_buy_price: Mapped[Decimal | None] = mapped_column(Numeric(19, 4))
+    old_sell_rate: Mapped[Decimal | None] = mapped_column(Numeric(19, 4))
+    new_sell_rate: Mapped[Decimal | None] = mapped_column(Numeric(19, 4))
 
 
 # ---------------------------------------------------------------- free VPN stock
@@ -632,6 +656,11 @@ class Announcement(Base, TimestampMixin):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer)
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Smart batch 4 #49 — when set, the announcement stays hidden
+    # (is_active False) until the scheduler posts it at this time.
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set when the scheduler posted it to the Main group.
 
 
 class Notification(Base):

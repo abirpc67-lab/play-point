@@ -75,8 +75,9 @@
 {% if add_form %}
 <h2>Add new · নতুন যোগ করুন</h2>
 <form method="post" action="{{ add_form }}" class="form">
-  {% for name, label in add_fields %}
-  <label>{{ label }}<input type="text" name="{{ name }}"></label>
+  {% for field in add_fields %}
+  {% set name = field[0] %}{% set label = field[1] %}{% set ftype = field[2] if field|length > 2 else "text" %}
+  <label>{{ label }}<input type="{{ ftype }}" name="{{ name }}"{% if ftype == "datetime-local" %} step="60"{% endif %}></label>
   {% endfor %}
   <button type="submit">Add</button>
 </form>

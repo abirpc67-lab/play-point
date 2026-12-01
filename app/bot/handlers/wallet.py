@@ -220,8 +220,9 @@ async def deposit_amount(message: Message, lang: str, state: FSMContext, session
 
 @router.message(DepositStates.reference)
 async def deposit_reference(
-    message: Message, lang: str, state: FSMContext,
+    message: Message, lang: str, state: FSMContext, session_factory,
 ):
+    from app.services import payments as payments_svc  # noqa: PLC0415
     try:
         reference = validate_reference(message.text or "")
     except ValidationError:
@@ -232,6 +233,10 @@ async def deposit_reference(
                      "ট্রানজাকশন আইডি পাঠান (অক্ষর + সংখ্যা)।")
         )
         return
+    # Smart batch 4 #41 — same duplicate-TrxID warning as the buy flow.
+    async with session_factory() as session:
+        if await payments_svc.reference_used(session, reference):
+            await message.answer(t("duplicate_reference_warning", lang))
     await state.update_data(reference=reference)
     await state.set_state(DepositStates.screenshot)
     await message.answer(t("enter_payment_screenshot", lang))

@@ -259,6 +259,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "⚠️ Your wallet balance is below 100 BDT — top up soon so your orders keep working.",
         "bn": "⚠️ আপনার wallet balance ১০০ BDT-এর নিচে — শীঘ্রই top-up করুন, নইলে order আটকে যাবে।",
     },
+    "duplicate_reference_warning": {
+        "en": "⚠️ This TrxID was already used before! Check the number again — if you typed it wrong, send the correct one now.",
+        "bn": "⚠️ এই TrxID আগেও use হয়েছে! আবার check করো — ভুল লিখে থাকলে সঠিক TrxID এখনই পাঠাও।",
+    },
+    "birthday_wish": {
+        "en": "🎂 Happy Birthday! 🎉 Wishing you a wonderful year ahead — from the PLAY POINT family. 🎁",
+        "bn": "🎂 শুভ জন্মদিন! 🎉 আগামী বছরটা দারুণ কাটুক — PLAY POINT পরিবারের পক্ষ থেকে শুভেচ্ছা। 🎁",
+    },
     "wallet_setup": {"en": "💳 My Payout Number", "bn": "💳 আমার পেমেন্ট নম্বর"},
     "wallet_setup_intro": {
         "en": "Save your bKash / Nagad number once — withdrawals will use it automatically, you won't have to type it every time.",
