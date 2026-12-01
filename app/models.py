@@ -445,6 +445,19 @@ class FreeAccountRequest(Base, TimestampMixin):
     reviewed_by: Mapped[int | None] = mapped_column(Integer)
     review_note: Mapped[str | None] = mapped_column(Text)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Professional code flow (owner order 1 Dec 2026): Google login
+    # sometimes asks for a code — the admin requests WHATEVER code is
+    # needed from the dashboard (6-digit code / phone Approve / backup
+    # code / other + a note), the bot asks the user, and the user's
+    # reply lands in the admin DM + dashboard. The admin logs in on
+    # his own phone, logs out, marks it here, and only then approves.
+    code_type: Mapped[str | None] = mapped_column(String(32))
+    code_note: Mapped[str | None] = mapped_column(String(512))
+    code_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    code_value: Mapped[str | None] = mapped_column(String(512))
+    code_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    logged_out: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    logged_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped["User"] = relationship("User")
     product: Mapped["Product"] = relationship("Product")

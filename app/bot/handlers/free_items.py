@@ -45,6 +45,7 @@ class FreeAccountStates(StatesGroup):
     email = State()
     password = State()
     confirm = State()
+    waiting_code = State()  # user is sending the login code the admin asked for
 
 
 def _looks_like_email(text: str) -> bool:
@@ -204,4 +205,58 @@ async def cb_free_pp_cancel(callback: CallbackQuery, lang: str, state: FSMContex
     await state.clear()
     await answer_or_edit(
         callback, t("free_pp_cancelled", lang), free_items_keyboard(lang),
+    )
+
+
+@router.callback_query(F.data.startswith("free:pp:send_code:"))
+async def cb_free_pp_send_code(
+    callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext,
+):
+    """User taps 'Send code' after the admin asked for a login code —
+    the next text they send is saved as the code for this request."""
+    req_id = int(callback.data.split(":")[3])
+    async with session_factory() as session:
+        req = await free_acct_svc.get_request(session, req_id)
+    if req is None or req.user_id != db_user.id or req.status != "pending" or req.code_requested_at is None:
+        await callback.answer(t("not_found", lang), show_alert=True)
+        return
+    await state.update_data(code_req_id=req.id)
+    await state.set_state(FreeAccountStates.waiting_code)
+    await answer_or_edit(callback, t("free_code_ask_code", lang), back_home_keyboard(lang))
+
+
+@router.message(FreeAccountStates.waiting_code)
+async def msg_free_pp_code(message: Message, lang: str, session_factory, state: FSMContext):
+    """Save the login code the user typed, delete it from the chat
+    (like the password), and forward it to the admins."""
+    code = (message.text or "").strip()
+    data = await state.get_data()
+    req_id = data.get("code_req_id")
+    if not code or not req_id:
+        await message.answer(t("free_code_ask_code", lang))
+        return
+    try:
+        async with session_factory() as session:
+            req = await free_acct_svc.submit_code(session, int(req_id), code)
+            from app.models import User as _User
+            user = await session.get(_User, req.user_id)
+    except (ValidationError, ValueError) as exc:
+        await state.clear()
+        await message.answer(f"❌ {exc}")
+        return
+    await state.clear()
+    # Safety: remove the code from the chat history right away.
+    try:
+        await message.delete()
+    except Exception:
+        pass
+    await message.answer(t("free_code_sent", lang))
+    type_label = t(f"free_code_type_{req.code_type or 'otp'}", "en")
+    await notify_admins(
+        message.bot,
+        t("free_code_received_admin", "en", req_id=req.id,
+          username=(user.username or "-") if user else "-",
+          telegram_id=user.telegram_id if user else "-",
+          type_label=type_label, code=code),
+        reply_markup=admin_request_keyboard("fa", req.id),
     )

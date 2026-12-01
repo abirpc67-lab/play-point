@@ -13,7 +13,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from sqlalchemy import select
 
-from app.bot.handlers.common import answer_or_edit
+from app.bot.handlers.common import answer_or_edit, ask_user_for_code
 from app.bot.keyboards import admin_keyboard, admin_order_keyboard, admin_request_keyboard
 from app.bot.display import status_label
 from app.i18n import t
@@ -383,8 +383,31 @@ async def cb_admin_free_account_view(callback: CallbackQuery, lang: str, session
             f"🌍 Country: {product.name if product else '—'}\n"
             f"📧 Email: {req.email}\n"
             f"🔑 Password: {req.password}\n"
+            f"🔐 Code: {req.code_type or '—'}"
+            f"{' → ' + (req.code_value or '⏳ waiting…') if req.code_requested_at is not None else ''}\n"
+            f"🚪 Logged out: {'✅ Yes' if req.logged_out else '❌ Not yet'}\n"
             f"📌 {status_label(req.status, lang)}")
     await answer_or_edit(callback, text, admin_request_keyboard("fa", req.id))
+
+
+@router.callback_query(F.data.startswith("admin:fa:code:"))
+async def cb_admin_free_account_code(callback: CallbackQuery, lang: str, session_factory):
+    """Quick code request from the admin DM (default: 6-digit code — the
+    dashboard form offers the full choice of code types + a note)."""
+    if not await _check_admin(callback, session_factory, "finance.approve"):
+        await _deny(callback, lang)
+        return
+    req_id = int(callback.data.split(":")[3])
+    try:
+        async with session_factory() as session:
+            req = await free_acct_svc.request_code(session, req_id, callback.from_user.id, "otp")
+            user = await session.get(User, req.user_id)
+    except (ValidationError, AlreadyProcessedError) as exc:
+        await callback.answer(str(exc), show_alert=True)
+        return
+    await ask_user_for_code(callback.bot, user, req)
+    await callback.answer("Code requested ✅ — the user was asked to send it")
+    await cb_admin_free_account_view(callback, lang, session_factory)
 
 
 @router.callback_query(F.data.startswith("admin:fa:approve:"))

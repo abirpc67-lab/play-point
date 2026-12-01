@@ -21,6 +21,16 @@ from app.utils import utcnow
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
+# Code types the admin can request from the dashboard — WHATEVER code
+# Google asks for during login (owner order 1 Dec 2026). The label is
+# shown to the user so they know exactly what to send.
+CODE_TYPES = {
+    "otp": "6-digit verification code",
+    "approve": "Tap Yes / Approve on your phone",
+    "backup": "Backup code",
+    "other": "Other code (see note)",
+}
+
 
 async def has_active_request(session, user_id: int) -> bool:
     """True when the user already has a pending or approved request."""
@@ -69,6 +79,11 @@ async def approve_request(session, req_id: int, reviewer_tid: int) -> FreeAccoun
         raise ValidationError("request not found")
     if req.status != "pending":
         raise AlreadyProcessedError(f"request already {req.status}")
+    if not req.logged_out:
+        raise ValidationError(
+            "mark 'Logged out' first — approve opens only after you "
+            "log out of the account on your phone"
+        )
     req.status = "approved"
     req.reviewed_by = reviewer_tid
     req.reviewed_at = utcnow()
@@ -85,5 +100,77 @@ async def reject_request(session, req_id: int, reviewer_tid: int) -> FreeAccount
     req.status = "rejected"
     req.reviewed_by = reviewer_tid
     req.reviewed_at = utcnow()
+    await session.commit()
+    return req
+
+
+async def request_code(
+    session, req_id: int, reviewer_tid: int, code_type: str, note: str = "",
+) -> FreeAccountRequest:
+    """Admin asks the user for WHATEVER code Google wants (otp / approve /
+    backup / other + a free-text note). Pending only; a new request clears
+    any earlier unanswered code so the dashboard never shows a stale one."""
+    req = await get_request(session, req_id)
+    if req is None:
+        raise ValidationError("request not found")
+    if req.status != "pending":
+        raise AlreadyProcessedError(f"request already {req.status}")
+    code_type = (code_type or "otp").strip().lower()
+    if code_type not in CODE_TYPES:
+        raise ValidationError("unknown code type")
+    req.code_type = code_type
+    req.code_note = (note or "").strip() or None
+    req.code_requested_at = utcnow()
+    req.code_value = None
+    req.code_received_at = None
+    req.reviewed_by = reviewer_tid
+    await session.commit()
+    return req
+
+
+async def get_pending_code_request(session, user_id: int) -> FreeAccountRequest | None:
+    """The user's pending request with an unanswered code request, if any."""
+    result = await session.execute(
+        select(FreeAccountRequest)
+        .where(FreeAccountRequest.user_id == user_id)
+        .where(FreeAccountRequest.status == "pending")
+        .where(FreeAccountRequest.code_requested_at.is_not(None))
+        .where(FreeAccountRequest.code_value.is_(None))
+        .order_by(FreeAccountRequest.id.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def submit_code(session, req_id: int, code: str) -> FreeAccountRequest:
+    """Save the code the user sent. Pending only, and only when a code
+    was actually requested — a stray message is never stored as a code."""
+    req = await get_request(session, req_id)
+    if req is None:
+        raise ValidationError("request not found")
+    if req.status != "pending":
+        raise AlreadyProcessedError(f"request already {req.status}")
+    if req.code_requested_at is None:
+        raise ValidationError("no code was requested for this account")
+    code = (code or "").strip()
+    if not code:
+        raise ValidationError("code is required")
+    req.code_value = code
+    req.code_received_at = utcnow()
+    await session.commit()
+    return req
+
+
+async def mark_logged_out(session, req_id: int, reviewer_tid: int) -> FreeAccountRequest:
+    """Admin confirms he logged out of the account on his phone after
+    enabling Play Points. Pending only; unlocks the Approve button."""
+    req = await get_request(session, req_id)
+    if req is None:
+        raise ValidationError("request not found")
+    if req.status != "pending":
+        raise AlreadyProcessedError(f"request already {req.status}")
+    req.logged_out = True
+    req.logged_out_at = utcnow()
+    req.reviewed_by = reviewer_tid
     await session.commit()
     return req

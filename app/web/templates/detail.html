@@ -30,6 +30,37 @@
   {% endfor %}
 </div>
 {% endif %}
+{% if free_account %}
+<h2>Steps · ধাপগুলো</h2>
+<ol class="steps">
+  {% for label, state in free_account.steps %}
+  <li class="step-{{ state }}">{% if state == "done" %}✅ {% elif state == "current" %}👉 {% else %}○ {% endif %}{{ label }}</li>
+  {% endfor %}
+</ol>
+<h2>🔑 Code চাই — Google যা code চায়</h2>
+{% if free_account.code_value %}
+<p>✅ Code পাওয়া গেছে: <strong>{{ free_account.code_value }}</strong></p>
+{% endif %}
+<form method="post" action="/free-accounts/{{ free_account.req_id }}/request-code" class="form">
+  <label>কোন code লাগবে? / Which code do you need?
+    <select name="code_type">
+      <option value="otp" {% if free_account.code_type == "otp" %}selected{% endif %}>6-digit verification code</option>
+      <option value="approve" {% if free_account.code_type == "approve" %}selected{% endif %}>ফোনে Yes / Approve চাপ দিতে বলো</option>
+      <option value="backup" {% if free_account.code_type == "backup" %}selected{% endif %}>Backup code</option>
+      <option value="other" {% if free_account.code_type == "other" %}selected{% endif %}>অন্য code (note-এ লেখো)</option>
+    </select>
+  </label>
+  <label>Note (optional)<input type="text" name="note" value="{{ free_account.code_note }}" placeholder="যেমন: Google-এর 6 সংখ্যার code-টা পাঠাও"></label>
+  <button type="submit">🔑 Code চাই — user-কে পাঠাও</button>
+</form>
+{% if not free_account.logged_out %}
+<h2>🚪 Logout</h2>
+<form method="post" action="/free-accounts/{{ free_account.req_id }}/logged-out" class="form">
+  <p class="muted">ফোনে Play Points on করে account থেকে logout করার পর এটা চাপো — তারপরই Approve খুলবে।</p>
+  <button type="submit">✅ Logout করেছি</button>
+</form>
+{% endif %}
+{% endif %}
 {% if reply_form %}
 <h2>Reply · উত্তর দিন</h2>
 <form method="post" action="{{ reply_form }}" class="form">

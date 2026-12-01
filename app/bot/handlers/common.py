@@ -1,12 +1,39 @@
 """PLAY POINT — shared handler helpers."""
 from __future__ import annotations
 
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.bot.keyboards import dashboard_keyboard
 from app.config import get_settings
 from app.i18n import t
 from app.services import wallet as wallet_svc
+
+
+async def ask_user_for_code(bot, user, req) -> None:
+    """Ask a user for the login code the admin requested (free account).
+
+    Sends the code-type label + admin note in the user's language, with
+    a 'Send code' button that opens the code-capture state. Best-effort
+    — a failed send never raises."""
+    lang = user.language or "en"
+    type_label = t(f"free_code_type_{req.code_type or 'otp'}", lang)
+    note_line = (
+        t("free_code_ask_note", lang, note=req.code_note) if req.code_note else ""
+    )
+    text = t(
+        "free_code_ask", lang, email=req.email,
+        type_label=type_label, note_line=note_line,
+    )
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(
+            text=t("free_code_button", lang),
+            callback_data=f"free:pp:send_code:{req.id}",
+        ),
+    ]])
+    try:
+        await bot.send_message(user.telegram_id, text, reply_markup=keyboard)
+    except Exception:
+        pass
 
 
 async def notify_admins(bot, text: str, reply_markup: InlineKeyboardMarkup | None = None) -> None:

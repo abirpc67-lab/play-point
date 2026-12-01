@@ -21,6 +21,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
 
+from app.bot.handlers.common import ask_user_for_code
 from app.config import Settings
 from app.models import (
     ActivityLog,
@@ -982,17 +983,42 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         # The password is shown in full BY DESIGN — the owner copies it to
         # his own phone, logs in once, and enables Play Points. Only admins
         # can open this page; never share the password with anyone else.
+        code_display = "—"
+        if req.code_requested_at is not None:
+            code_display = (
+                f"{free_acct_svc.CODE_TYPES.get(req.code_type or 'otp', req.code_type or '')}"
+                f" → {req.code_value or '⏳ waiting…'}"
+            )
         fields = [("ID", f"FA-{req.id}"), ("User", f"@{user.username or user.telegram_id}"),
                   ("Telegram ID", user.telegram_id),
                   ("Country", product.name if product else "—"),
                   ("Email", req.email), ("Password", req.password),
+                  ("Code", code_display),
+                  ("Logged out", "✅ Yes" if req.logged_out else "❌ Not yet"),
                   ("Status", req.status), ("Created", _fmt(req.created_at))]
         actions = [("👤 User profile", f"/users/{user.id}", False)]
         if req.status == "pending":
             actions += [("Approve", f"/free-accounts/{req.id}/approve", True),
                         ("Reject", f"/free-accounts/{req.id}/reject", True)]
+        steps = [
+            ("1 · Request received", "done"),
+            ("2 · Code" + (" — received ✅" if req.code_received_at
+                           else " — requested…" if req.code_requested_at
+                           else " (only if Google asks)"),
+             "done" if req.code_received_at else "current" if req.code_requested_at else "todo"),
+            ("3 · Logged out on your phone",
+             "done" if req.logged_out else "current"),
+            ("4 · Approved",
+             "done" if req.status == "approved" else "current" if req.logged_out else "todo"),
+        ]
+        free_account = {
+            "req_id": req.id, "steps": steps,
+            "code_type": req.code_type or "otp", "code_note": req.code_note or "",
+            "code_value": req.code_value, "logged_out": req.logged_out,
+        }
         return render(request, "detail.html", title=f"Free Account FA-{req.id}",
-                      fields=fields, actions=actions, error=error)
+                      fields=fields, actions=actions, error=error,
+                      free_account=free_account if req.status == "pending" else None)
 
     @app.post("/free-accounts/{req_id}/approve")
     async def free_account_approve(request: Request, req_id: int, next: str = Form("")):
@@ -1021,6 +1047,52 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         return RedirectResponse(
             _with_param(f"/free-accounts/{req_id}", "msg", f"Free account FA-{req_id} approved"),
             status_code=303)
+
+    @app.post("/free-accounts/{req_id}/request-code")
+    async def free_account_request_code(
+        request: Request, req_id: int,
+        code_type: str = Form("otp"), note: str = Form(""), next: str = Form(""),
+    ):
+        """Admin asks for WHATEVER code Google wants (otp / approve /
+        backup / other + a note). The bot asks the user, who taps 'Send
+        code' and types it; the code lands in the admin DM + detail page."""
+        tid = await require_perm(request, "finance.approve")
+        back = _safe_next(next)
+        try:
+            async with session_factory() as session:
+                req = await free_acct_svc.request_code(session, req_id, tid, code_type, note)
+                user = await session.get(User, req.user_id)
+        except (ValueError, AlreadyProcessedError) as exc:
+            if back:
+                return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
+            return await free_account_detail(request, req_id, error=str(exc))
+        if bot is not None and user is not None:
+            await ask_user_for_code(bot, user, req)
+        label = free_acct_svc.CODE_TYPES.get(req.code_type or "otp", req.code_type or "")
+        msg = f"Code requested for FA-{req_id} ({label}) — the user was asked to send it"
+        if back:
+            return RedirectResponse(_with_param(back, "msg", msg), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/free-accounts/{req_id}", "msg", msg), status_code=303)
+
+    @app.post("/free-accounts/{req_id}/logged-out")
+    async def free_account_logged_out(request: Request, req_id: int, next: str = Form("")):
+        """Admin confirms he logged out of the account on his phone after
+        enabling Play Points. Unlocks the Approve button."""
+        tid = await require_perm(request, "finance.approve")
+        back = _safe_next(next)
+        try:
+            async with session_factory() as session:
+                await free_acct_svc.mark_logged_out(session, req_id, tid)
+        except (ValueError, AlreadyProcessedError) as exc:
+            if back:
+                return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
+            return await free_account_detail(request, req_id, error=str(exc))
+        msg = f"FA-{req_id} marked logged out — you can approve now"
+        if back:
+            return RedirectResponse(_with_param(back, "msg", msg), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/free-accounts/{req_id}", "msg", msg), status_code=303)
 
     @app.post("/free-accounts/{req_id}/reject")
     async def free_account_reject(request: Request, req_id: int, next: str = Form("")):

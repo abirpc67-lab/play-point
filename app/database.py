@@ -99,6 +99,44 @@ async def ensure_payment_proof_columns(engine: AsyncEngine | None = None) -> Non
                 )
 
 
+async def ensure_free_account_columns(engine: AsyncEngine | None = None) -> None:
+    """Add the professional code-flow columns to free_account_requests
+    when an existing database lacks them. Same pattern as the payment
+    proof columns: the Render database was built by ``create_all`` (no
+    alembic_version table), so migrations never run there — this
+    idempotent check is what actually adds the columns on deploy.
+    Runs on every startup; a no-op when the columns already exist."""
+    eng = engine or get_engine()
+    columns = (
+        ("code_type", "VARCHAR(32)"),
+        ("code_note", "VARCHAR(512)"),
+        ("code_requested_at", "DATETIME"),
+        ("code_value", "VARCHAR(512)"),
+        ("code_received_at", "DATETIME"),
+        ("logged_out", "BOOLEAN"),
+        ("logged_out_at", "DATETIME"),
+    )
+    async with eng.begin() as conn:
+        if eng.dialect.name == "sqlite":
+            rows = await conn.execute(text("PRAGMA table_info(free_account_requests)"))
+            existing = {row[1] for row in rows}
+            for column, col_type in columns:
+                if column not in existing:
+                    default = " DEFAULT 0" if column == "logged_out" else ""
+                    await conn.execute(
+                        text(f"ALTER TABLE free_account_requests ADD COLUMN {column} {col_type}{default}")
+                    )
+                    logger.info("Added missing column free_account_requests.%s", column)
+        else:
+            for column, col_type in columns:
+                await conn.execute(
+                    text(
+                        f"ALTER TABLE free_account_requests ADD COLUMN "
+                        f"IF NOT EXISTS {column} {col_type}"
+                    )
+                )
+
+
 async def init_db(engine: AsyncEngine | None = None) -> None:
     """Create all tables (if missing) and ensure the system-settings row."""
     from app.models import SystemSetting  # noqa: PLC0415 — avoid circular import
@@ -120,6 +158,7 @@ async def init_db(engine: AsyncEngine | None = None) -> None:
                 "SELECT RAISE(ABORT, 'wallet_ledger is immutable'); END"
             ))
     await ensure_payment_proof_columns(eng)
+    await ensure_free_account_columns(eng)
     async with async_sessionmaker(eng, expire_on_commit=False)() as session:
         result = await session.execute(select(SystemSetting).limit(1))
         if result.scalar_one_or_none() is None:

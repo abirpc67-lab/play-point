@@ -36,6 +36,7 @@ async def test_create_and_one_free_rule(session_factory):
         # Rejected: no free account was delivered, so a retry is allowed.
         req2 = await free_acct_svc.create_request(s, user, product.id, "b@gmail.com", "pw456")
         assert req2.status == "pending"
+        await free_acct_svc.mark_logged_out(s, req2.id, 8502501681)
         await free_acct_svc.approve_request(s, req2.id, 8502501681)
         with pytest.raises(ValidationError, match="already have"):
             await free_acct_svc.create_request(s, user, product.id, "c@gmail.com", "pw789")
@@ -54,12 +55,62 @@ async def test_approve_reject_transitions(session_factory):
     user, product = await _seed(session_factory)
     async with session_factory() as s:
         req = await free_acct_svc.create_request(s, user, product.id, "a@gmail.com", "pw")
+        await free_acct_svc.mark_logged_out(s, req.id, 8502501681)
         approved = await free_acct_svc.approve_request(s, req.id, 8502501681)
         assert approved.status == "approved"
         with pytest.raises(AlreadyProcessedError):
             await free_acct_svc.approve_request(s, req.id, 8502501681)
         with pytest.raises(AlreadyProcessedError):
             await free_acct_svc.reject_request(s, req.id, 8502501681)
+
+
+async def test_approve_blocked_until_logged_out(session_factory):
+    """Approve opens only after the admin marks 'Logged out' (owner
+    order 1 Dec 2026: login on his phone -> work -> logout -> approve)."""
+    user, product = await _seed(session_factory)
+    async with session_factory() as s:
+        req = await free_acct_svc.create_request(s, user, product.id, "a@gmail.com", "pw")
+        with pytest.raises(ValidationError, match="Logged out"):
+            await free_acct_svc.approve_request(s, req.id, 8502501681)
+        marked = await free_acct_svc.mark_logged_out(s, req.id, 8502501681)
+        assert marked.logged_out is True
+        assert marked.logged_out_at is not None
+        approved = await free_acct_svc.approve_request(s, req.id, 8502501681)
+        assert approved.status == "approved"
+        # mark_logged_out on a decided request is refused.
+        with pytest.raises(AlreadyProcessedError):
+            await free_acct_svc.mark_logged_out(s, req.id, 8502501681)
+
+
+async def test_code_request_submit_flow(session_factory):
+    """Admin requests WHATEVER code Google wants; the user sends it."""
+    user, product = await _seed(session_factory)
+    async with session_factory() as s:
+        req = await free_acct_svc.create_request(s, user, product.id, "a@gmail.com", "pw")
+        # No code requested yet: nothing pending, submit refused.
+        assert await free_acct_svc.get_pending_code_request(s, user.id) is None
+        with pytest.raises(ValidationError, match="no code was requested"):
+            await free_acct_svc.submit_code(s, req.id, "123456")
+        with pytest.raises(ValidationError, match="unknown code type"):
+            await free_acct_svc.request_code(s, req.id, 8502501681, "bogus")
+        asked = await free_acct_svc.request_code(
+            s, req.id, 8502501681, "approve", "tap Yes on your phone")
+        assert asked.code_type == "approve"
+        assert asked.code_note == "tap Yes on your phone"
+        assert asked.code_requested_at is not None
+        pending = await free_acct_svc.get_pending_code_request(s, user.id)
+        assert pending is not None and pending.id == req.id
+        with pytest.raises(ValidationError, match="code is required"):
+            await free_acct_svc.submit_code(s, req.id, "   ")
+        got = await free_acct_svc.submit_code(s, req.id, "yes-tapped")
+        assert got.code_value == "yes-tapped"
+        assert got.code_received_at is not None
+        assert await free_acct_svc.get_pending_code_request(s, user.id) is None
+        # A fresh request clears the old code (never show a stale one).
+        asked2 = await free_acct_svc.request_code(s, req.id, 8502501681, "otp")
+        assert asked2.code_type == "otp"
+        assert asked2.code_value is None
+        assert asked2.code_note is None
 
 
 def test_build_free_account_text():
@@ -111,6 +162,12 @@ async def test_web_free_accounts_approve_posts_both_groups(tmp_path):
         assert resp.status_code == 200, resp.text
         assert "a@gmail.com" in resp.text
         assert "pw123" in resp.text  # admin needs the password to log in
+        # Approve is blocked until the admin marks "Logged out".
+        resp = client.post(f"/free-accounts/{req.id}/approve", follow_redirects=False)
+        assert resp.status_code == 200, resp.text
+        assert "Logged out" in resp.text
+        resp = client.post(f"/free-accounts/{req.id}/logged-out", follow_redirects=False)
+        assert resp.status_code == 303, resp.text
         resp = client.post(f"/free-accounts/{req.id}/approve", follow_redirects=False)
         assert resp.status_code == 303, resp.text
         # 1 user DM + 2 group posts (Main + Payment Proof).
@@ -120,6 +177,45 @@ async def test_web_free_accounts_approve_posts_both_groups(tmp_path):
         assert fake.sent[1][0] == MAIN_GROUP
         assert fake.sent[2][0] == PROOF_GROUP
         assert "Free Play Points Account" in fake.sent[1][1]
+    finally:
+        await eng.dispose()
+
+
+async def test_web_free_accounts_request_code(tmp_path):
+    """Dashboard code form: any code type + note, user gets asked, the
+    code shows on the detail page, then logout unlocks approve."""
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        user, product = await _seed(factory)
+        async with factory() as s:
+            req = await free_acct_svc.create_request(s, user, product.id, "a@gmail.com", "pw123")
+            await s.commit()
+        # Unknown code type is refused with an error page, not a 500.
+        resp = client.post(
+            f"/free-accounts/{req.id}/request-code",
+            data={"code_type": "bogus", "note": ""}, follow_redirects=False)
+        assert resp.status_code == 200, resp.text
+        assert "unknown code type" in resp.text
+        # Real request: 6-digit code + note; the user DM goes out
+        # (the fake bot records it; reply_markup kwarg is swallowed).
+        resp = client.post(
+            f"/free-accounts/{req.id}/request-code",
+            data={"code_type": "otp", "note": "Google 6 digit code"}, follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        async with factory() as s:
+            pending = await free_acct_svc.get_pending_code_request(s, user.id)
+            assert pending is not None and pending.code_type == "otp"
+            assert pending.code_note == "Google 6 digit code"
+            await free_acct_svc.submit_code(s, req.id, "482917")
+        resp = client.get(f"/free-accounts/{req.id}")
+        assert resp.status_code == 200, resp.text
+        assert "482917" in resp.text  # received code is visible to the admin
+        assert "Logged out" in resp.text
+        resp = client.post(f"/free-accounts/{req.id}/logged-out", follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        resp = client.post(f"/free-accounts/{req.id}/approve", follow_redirects=False)
+        assert resp.status_code == 303, resp.text
     finally:
         await eng.dispose()
 

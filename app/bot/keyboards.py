@@ -292,9 +292,16 @@ def admin_order_keyboard(order_id: int, dm_url: str | None = None, dm_label: str
 
 
 def admin_request_keyboard(kind: str, req_id: int) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
+    rows = [
         [
             InlineKeyboardButton(text="✅ Approve", callback_data=f"admin:{kind}:approve:{req_id}"),
             InlineKeyboardButton(text="❌ Reject", callback_data=f"admin:{kind}:reject:{req_id}"),
         ],
-    ])
+    ]
+    if kind == "fa":
+        # Free accounts: quick code request (default 6-digit code — the
+        # dashboard form offers the full choice of code types + a note).
+        rows.append([
+            InlineKeyboardButton(text="🔑 Code চাই", callback_data=f"admin:{kind}:code:{req_id}"),
+        ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
