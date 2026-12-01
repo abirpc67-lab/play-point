@@ -7,6 +7,7 @@ hard-coded or invented.
 """
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import logging
@@ -32,6 +33,7 @@ from app.models import (
     Admin,
     AdminRole,
     Announcement,
+    BroadcastLog,
     CancellationRequest,
     Coupon,
     DepositRequest,
@@ -58,6 +60,7 @@ from app.models import (
 )
 from app.security import AlreadyProcessedError, ValidationError
 from app.services import admin as admin_svc
+from app.services import broadcast as broadcast_svc
 from app.services import free_accounts as free_acct_svc
 from app.services import group_posts as group_posts_svc
 from app.services import messages as messages_svc
@@ -98,6 +101,7 @@ MODULES = [
     ("Transactions", "/transactions", "🧾"),
     ("Cancellations", "/cancellations", "🚫"),
     ("Announcements", "/announcements", "📢"),
+    ("Broadcast", "/broadcast", "📣"),
     ("Support", "/support", "🎫"),
     ("Reports & Analytics", "/reports", "📊"),
     ("Top Customers", "/top-customers", "🏆"),
@@ -2165,6 +2169,70 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                                      is_active=when is None, scheduled_at=when))
             await session.commit()
         return RedirectResponse("/announcements", status_code=303)
+
+    # ---------------------------------------------------------------- broadcast
+    @app.get("/broadcast", response_class=HTMLResponse)
+    async def broadcast_page(request: Request):
+        """Notify ALL users: the admin writes one message (English +
+        Bangla) and every active user gets it as a bot DM in their own
+        language. History below shows what went out and how many got it."""
+        await admin_tid(request)
+        async with session_factory() as session:
+            total = (await session.execute(
+                select(func.count()).select_from(User).where(User.status == "active")
+            )).scalar_one()
+            rows_db = (await session.execute(
+                select(BroadcastLog).order_by(BroadcastLog.id.desc()).limit(20)
+            )).scalars().all()
+        logs = [{"text": (b.text_en or "")[:80],
+                 "status": b.status,
+                 "total": b.total_count, "sent": b.sent_count,
+                 "failed": b.failed_count,
+                 "created": _fmt(b.created_at)} for b in rows_db]
+        return render(request, "broadcast.html", title="Broadcast",
+                      user_count=total, logs=logs,
+                      msg=request.query_params.get("msg"),
+                      error=request.query_params.get("error"))
+
+    @app.post("/broadcast/send")
+    async def broadcast_send(request: Request, text_en: str = Form(""),
+                             text_bn: str = Form("")):
+        tid = await require_perm(request, "announcements.manage")
+        text_en = text_en.strip()
+        text_bn = text_bn.strip()
+        if not text_en and not text_bn:
+            return RedirectResponse(
+                _with_param("/broadcast", "error",
+                            "Write the message first — English or Bangla."),
+                status_code=303)
+        # Only one language given: use it for both.
+        if not text_en:
+            text_en = text_bn
+        if not text_bn:
+            text_bn = text_en
+        if bot is None:
+            return RedirectResponse(
+                _with_param("/broadcast", "error", "Bot is not connected."),
+                status_code=303)
+        async with session_factory() as session:
+            total = (await session.execute(
+                select(func.count()).select_from(User).where(User.status == "active")
+            )).scalar_one()
+            log = BroadcastLog(text_en=text_en, text_bn=text_bn,
+                               status="sending", total_count=total,
+                               created_by=tid)
+            session.add(log)
+            await session.commit()
+            log_id = log.id
+        # Send in the background so the page answers at once; the history
+        # table shows sent/failed counts when it finishes.
+        asyncio.create_task(
+            broadcast_svc.run_broadcast(bot, session_factory, log_id, text_en, text_bn)
+        )
+        return RedirectResponse(
+            _with_param("/broadcast", "msg",
+                        f"Broadcast started — sending to {total} users."),
+            status_code=303)
 
     # ---------------------------------------------------------------- ready messages
     @app.get("/ready-messages", response_class=HTMLResponse)

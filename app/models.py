@@ -667,6 +667,20 @@ class Announcement(Base, TimestampMixin):
     # Set when the scheduler posted it to the Main group.
 
 
+class BroadcastLog(Base, TimestampMixin):
+    __tablename__ = "broadcast_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    text_en: Mapped[str] = mapped_column(Text, nullable=False)
+    text_bn: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="sending", nullable=False)
+    # sending | done
+    total_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    sent_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+
+
 class Notification(Base):
     __tablename__ = "notifications"
 

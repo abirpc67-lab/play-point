@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+{% if msg %}
+<p class="success-banner">✅ {{ msg }}</p>
+{% endif %}
+{% if error %}
+<p class="error-banner">❌ {{ error }}</p>
+{% endif %}
+<p class="muted">সব active user-কে একসাথে notification পাঠাও — প্রত্যেকে নিজের ভাষায় (বাংলা / English) bot DM হিসেবে পাবে। Suspended user-দের কাছে যাবে না।</p>
+
+<div class="card" style="grid-column: 1 / -1;">
+  <div class="card-body">
+    <div class="card-label">📣 নতুন Broadcast — {{ user_count }} জন active user</div>
+    <form method="post" action="/broadcast/send" class="form" style="margin-top: 10px;">
+      <label>Message — English
+        <textarea name="text_en" rows="3" placeholder="Hello! A new offer is live…"></textarea>
+      </label>
+      <label>Message — বাংলা
+        <textarea name="text_bn" rows="3" placeholder="হ্যালো! নতুন অফার এসেছে…"></textarea>
+      </label>
+      <p class="muted">একটা ভাষায় লিখলেই চলবে — অন্যটায় সেটাই যাবে। পাঠানো background-এ চলবে, পেজ সাথে সাথে ফিরে আসবে।</p>
+      <button type="submit" class="btn-primary" onclick="return confirm('Send this to all {{ user_count }} active users?')">📣 সবাইকে পাঠাও</button>
+    </form>
+  </div>
+</div>
+
+<h2>আগের Broadcast</h2>
+{% if logs %}
+<table>
+  <thead><tr><th>Message</th><th>Status</th><th>Total</th><th>Sent ✅</th><th>Failed ❌</th><th>Created</th></tr></thead>
+  <tbody>
+  {% for b in logs %}
+    <tr>
+      <td>{{ b.text }}</td>
+      <td>{{ b.status }}</td>
+      <td>{{ b.total }}</td>
+      <td>{{ b.sent }}</td>
+      <td>{{ b.failed }}</td>
+      <td>{{ b.created }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">এখনো কোনো broadcast পাঠানো হয়নি।</p>
+{% endif %}
+{% endblock %}
