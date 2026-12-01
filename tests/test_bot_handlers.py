@@ -1612,3 +1612,35 @@ async def test_withdraw_change_number_goes_back_to_typing(
     assert cb.message.edited
     assert "Send the account number" in cb.message.edited[0][0]
     assert "Double-check the number" in cb.message.edited[0][0]
+
+
+def test_enter_payment_ref_themed_card_en_and_bn():
+    """Send Money step (owner order 1 Dec 2026): the payment instruction
+    is a themed card — Amount / Method / Number lines, then the steps:
+    send the money, then BOTH the TrxID and a payment screenshot.
+    Same text is used by the deposit and the buy flows."""
+    from app.i18n import t  # noqa: PLC0415
+
+    for lang in ("en", "bn"):
+        text = t(
+            "enter_payment_ref", lang,
+            amount="100.00", method="bKash", account="01326630510",
+        )
+        assert "100.00" in text
+        assert "bKash" in text
+        assert "01326630510" in text
+        assert "TrxID" in text
+        assert "screenshot" in text.lower() or "স্ক্রিনশট" in text
+        assert "────────────────" in text
+    en = t("enter_payment_ref", "en", amount="100.00", method="bKash",
+           account="01326630510")
+    assert "💰 Amount: 100.00 BDT" in en
+    assert "📱 Method: bKash" in en
+    assert "🔢 Number: 01326630510" in en
+    assert "Send the money to the number above" in en
+    bn = t("enter_payment_ref", "bn", amount="100.00", method="bKash",
+           account="01326630510")
+    assert "💰 পরিমাণ: 100.00 BDT" in bn
+    assert "📱 মাধ্যম: bKash" in bn
+    assert "🔢 নম্বর: 01326630510" in bn
+    assert "TrxID" in bn and "স্ক্রিনশট" in bn

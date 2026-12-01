@@ -132,8 +132,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bn": "❌ ভুল পরিমাণ। একটি ধনাত্মক সংখ্যা পাঠান।",
     },
     "enter_payment_ref": {
-        "en": "💳 Pay {amount} BDT via {method} ({account}).\n\nThen send your 8-10 character payment transaction ID here:",
-        "bn": "💳 {method} ({account}) দিয়ে {amount} BDT পাঠান।\n\nতারপর আপনার ৮–১০ অক্ষরের পেমেন্ট ট্রানজাকশন আইডি এখানে পাঠান:",
+        "en": "💳 Send Money — Payment Details\n────────────────\n💰 Amount: {amount} BDT\n📱 Method: {method}\n🔢 Number: {account}\n────────────────\n1️⃣ Send the money to the number above (Send Money)\n2️⃣ Then send your 8–10 character TrxID here AND a screenshot of the payment",
+        "bn": "💳 Send Money — পেমেন্টের বিবরণ\n────────────────\n💰 পরিমাণ: {amount} BDT\n📱 মাধ্যম: {method}\n🔢 নম্বর: {account}\n────────────────\n1️⃣ উপরের নম্বরে টাকা পাঠান (Send Money)\n2️⃣ তারপর আপনার ৮–১০ অক্ষরের TrxID এখানে পাঠান আর পেমেন্টের একটি স্ক্রিনশটও দিন",
     },
     "enter_payment_screenshot": {
         "en": "📷 Thanks! Now send a screenshot of your payment (the bKash/Nagad confirmation screen) — your order will be created once the screenshot arrives.",
