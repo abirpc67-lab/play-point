@@ -899,6 +899,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             for pr in prices:
                 product = await session.get(Product, pr.product_id)
                 rows.append({
+                    "product_id": pr.product_id,
                     "product": product.name if product else f"#{pr.product_id}",
                     "min_qty": str(pr.min_qty), "max_qty": str(pr.max_qty),
                     "buy_price": money_str(pr.buy_price) if pr.buy_price is not None else "not set",
@@ -907,14 +908,14 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 })
             products = await products_svc.list_products(session, active_only=False)
         return render(request, "table.html", **_table(
-            "Pricing", [("product", "Product"), ("min_qty", "Min qty"), ("max_qty", "Max qty"),
+            "Pricing", [("product_id", "ID"), ("product", "Product"), ("min_qty", "Min qty"), ("max_qty", "Max qty"),
                         ("buy_price", "Buy price BDT"), ("sell_rate", "Sell rate BDT"),
                         ("active", "Active")], rows),
             error=error,
             add_form="/pricing/add",
-            add_fields=[("product_id", "Product ID"), ("buy_price", "Buy price (blank = none)"),
-                        ("sell_rate", "Sell rate (blank = none)"),
-                        ("min_qty", "Min qty"), ("max_qty", "Max qty")])
+            add_fields=[("product_id", "Product ID (see ID column)"), ("buy_price", "Buy price (blank = keep current)"),
+                        ("sell_rate", "Sell rate (blank = keep current)"),
+                        ("min_qty", "Min qty (blank = keep current)"), ("max_qty", "Max qty (blank = keep current)")])
 
     @app.post("/pricing/add")
     async def pricing_add(
@@ -932,8 +933,8 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                     session, pid,
                     buy_price=buy_price.strip() or None,
                     sell_rate=sell_rate.strip() or None,
-                    min_qty=min_qty.strip() or "1",
-                    max_qty=max_qty.strip() or "1000",
+                    min_qty=min_qty.strip() or None,
+                    max_qty=max_qty.strip() or None,
                 )
         except (ValueError, AlreadyProcessedError) as exc:
             return await pricing_page(request, error=str(exc))

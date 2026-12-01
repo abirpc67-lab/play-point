@@ -58,12 +58,36 @@ async def create_product(
 
 async def set_price(
     session, product_id: int, *, buy_price=None, sell_rate=None,
-    min_qty="1", max_qty="1000",
+    min_qty=None, max_qty=None,
 ) -> ProductPrice:
+    """Create or update the product's price (UPSERT).
+
+    When the product already has an active price row, only the fields
+    given (not None) are updated — the others are kept. Previously this
+    always inserted a new row, so setting only the buy price from the
+    Pricing page silently wiped the sell rate (the newest row wins in
+    get_active_price) and piled up duplicate rows. A blank min/max
+    keeps the current values; a new product gets 1 / 1000.
+    """
     product = await session.get(Product, product_id)
     if product is None:
         raise ValidationError("product not found")
-    min_q, max_q = to_decimal(min_qty), to_decimal(max_qty)
+    existing = await get_active_price(session, product_id)
+    if existing is not None:
+        min_q = to_decimal(min_qty) if min_qty is not None else existing.min_qty
+        max_q = to_decimal(max_qty) if max_qty is not None else existing.max_qty
+        if min_q <= 0 or max_q < min_q:
+            raise ValidationError("invalid min/max quantity")
+        existing.min_qty = min_q
+        existing.max_qty = max_q
+        if buy_price is not None:
+            existing.buy_price = to_decimal(buy_price)
+        if sell_rate is not None:
+            existing.sell_rate = to_decimal(sell_rate)
+        await session.commit()
+        return existing
+    min_q = to_decimal(min_qty) if min_qty is not None else Decimal("1")
+    max_q = to_decimal(max_qty) if max_qty is not None else Decimal("1000")
     if min_q <= 0 or max_q < min_q:
         raise ValidationError("invalid min/max quantity")
     price = ProductPrice(
