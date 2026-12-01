@@ -128,3 +128,38 @@ async def test_user_detail_has_telegram_and_ready_buttons(tmp_path):
         assert "/ready-messages?to=771" in resp.text
     finally:
         await eng.dispose()
+
+
+async def test_withdrawal_detail_shows_full_account_and_user(tmp_path):
+    """Withdraw details setup (owner order 1 Dec 2026): the detail page
+    shows the FULL account number (the admin needs it to send the money),
+    the user + Telegram ID (copyable) and a user-profile button — the list
+    page still masks the account, only the detail page shows it in full."""
+    from app.services import payments as payments_svc  # noqa: PLC0415
+    from app.services import wallet as wallet_svc  # noqa: PLC0415
+    from tests.conftest import make_method  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        async with factory() as s:
+            user = await make_user(s, telegram_id=772, username="wduser")
+            method = await make_method(s, "Nagad", "01812345678")
+            dep = await payments_svc.create_deposit_request(
+                s, user, method.id, "100.00", "TXN77777"
+            )
+            await wallet_svc.approve_deposit(s, dep.id, admin_telegram_id=999)
+            wd = await payments_svc.create_withdrawal_request(
+                s, user, method.id, "40.00", "01812345678"
+            )
+            wd_id, user_id = wd.id, user.id
+        resp = client.get(f"/withdrawals/{wd_id}", follow_redirects=False)
+        assert resp.status_code == 200
+        html = resp.text
+        assert "01812345678" in html  # full account, NOT masked
+        assert "wduser" in html
+        assert "772" in html
+        assert f"/users/{user_id}" in html  # profile button
+        assert 'data-copy="01812345678"' in html  # copy button on the account
+    finally:
+        await eng.dispose()

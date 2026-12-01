@@ -1359,3 +1359,94 @@ async def test_all_dashboard_buttons_exist():
     assert any("PlayPass Offer Sell" in label for label in labels)
     assert any("🏷️ Discount Coupon Sell" in label for label in labels)
     assert any("⭐ Star Sell" in label for label in labels)
+
+
+async def test_withdraw_amount_below_minimum_refused(fake_state):
+    """Minimum withdrawal 10 BDT (owner order 1 Dec 2026): 5 BDT is refused
+    with a friendly message and the user stays in the amount step."""
+    from app.bot.handlers import wallet as wallet_h  # noqa: PLC0415
+
+    msg = FakeMessage(text="5", user_id=771)
+    await wallet_h.withdraw_amount(msg, lang="en", state=fake_state)
+    assert msg.sent and "Minimum withdrawal is 10 BDT" in msg.sent[0][0]
+    assert "amount" not in fake_state.data
+
+
+async def test_withdraw_amount_prompt_shows_number_warning(fake_state):
+    """Number-check warning (owner order 1 Dec 2026): after a valid amount
+    the account prompt warns that money sent to a wrong number is lost."""
+    from app.bot.handlers import wallet as wallet_h  # noqa: PLC0415
+
+    msg = FakeMessage(text="80", user_id=771)
+    await wallet_h.withdraw_amount(msg, lang="en", state=fake_state)
+    assert msg.sent and "Double-check the number" in msg.sent[0][0]
+    assert fake_state.data.get("amount") == "80"
+
+
+async def test_withdraw_method_prompt_shows_time_notice_and_minimum(
+    session, session_factory, fake_state,
+):
+    """Time notice 12–24h + minimum 10 BDT (owner order 1 Dec 2026): the
+    amount prompt shows both before the user types anything."""
+    from app.bot.handlers import wallet as wallet_h  # noqa: PLC0415
+    from app.services import payments as payments_svc  # noqa: PLC0415
+    from app.services import wallet as wallet_svc  # noqa: PLC0415
+    from tests.conftest import make_method, make_user  # noqa: PLC0415
+
+    user = await make_user(session, telegram_id=771, username="wduser")
+    method = await make_method(session, "Nagad", "01812345678")
+    dep = await payments_svc.create_deposit_request(
+        session, user, method.id, "100.00", "TXN77777"
+    )
+    await wallet_svc.approve_deposit(session, dep.id, admin_telegram_id=999)
+    cb = FakeCallback(f"wd:m:{method.id}", user_id=771)
+    await wallet_h.cb_withdraw_method(
+        cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    assert cb.message.edited
+    prompt = cb.message.edited[0][0]
+    assert "12–24 hours" in prompt
+    assert "Minimum: 10 BDT" in prompt
+
+
+async def test_withdraw_account_shows_details_and_notifies_admin(
+    session, session_factory, fake_state,
+):
+    """Withdraw details setup (owner order 1 Dec 2026): the user sees the
+    account + 12–24h notice + number warning, and the admin gets a DM with
+    the FULL details (user, amount, method, full account) + Approve/Reject."""
+    from app.bot.handlers import wallet as wallet_h  # noqa: PLC0415
+    from app.services import payments as payments_svc  # noqa: PLC0415
+    from app.services import wallet as wallet_svc  # noqa: PLC0415
+    from tests.conftest import make_method, make_user  # noqa: PLC0415
+
+    class FakeBotSend:
+        def __init__(self):
+            self.sent: list = []
+
+        async def send_message(self, chat_id, text, reply_markup=None):
+            self.sent.append((chat_id, text))
+
+    user = await make_user(session, telegram_id=771, username="wduser")
+    method = await make_method(session, "Nagad", "01812345678")
+    dep = await payments_svc.create_deposit_request(
+        session, user, method.id, "100.00", "TXN77777"
+    )
+    await wallet_svc.approve_deposit(session, dep.id, admin_telegram_id=999)
+    fake_state.data = {"method_id": method.id, "amount": "40.00"}
+    msg = FakeMessage(text="01812345678", user_id=771)
+    msg.bot = FakeBotSend()
+    await wallet_h.withdraw_account(
+        msg, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    assert msg.sent
+    reply = msg.sent[0][0]
+    assert "01812345678" in reply
+    assert "12–24 hours" in reply
+    assert "cannot be returned" in reply
+    assert msg.bot.sent, "admin was not notified about the withdrawal"
+    admin_text = msg.bot.sent[0][1]
+    assert "01812345678" in admin_text
+    assert "40" in admin_text
+    assert "Nagad" in admin_text
+    assert "771" in admin_text or "wduser" in admin_text

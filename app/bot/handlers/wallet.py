@@ -9,7 +9,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from app.bot.handlers.common import answer_or_edit, notify_admins_with_photo
+from app.bot.handlers.common import answer_or_edit, notify_admins, notify_admins_with_photo
 from app.bot.keyboards import (
     admin_request_keyboard,
     back_home_keyboard,
@@ -211,7 +211,8 @@ async def cb_withdraw_method(
         summary = await wallet_svc.wallet_summary(session, db_user.id)
     await answer_or_edit(
         callback,
-        t("enter_withdraw_amount", lang, balance=summary["available_str"]),
+        t("enter_withdraw_amount", lang, balance=summary["available_str"])
+        + "\n\n" + t("withdraw_time_notice", lang),
         back_home_keyboard(lang),
     )
 
@@ -222,11 +223,15 @@ async def withdraw_amount(message: Message, lang: str, state: FSMContext):
     if amount is None:
         await message.answer(t("invalid_amount", lang))
         return
+    if amount < payments_svc.MIN_WITHDRAWAL_BDT:
+        await message.answer(t("withdraw_minimum", lang))
+        return
     await state.update_data(amount=str(amount))
     await state.set_state(WithdrawStates.account)
     await message.answer(
         "🔢 " + ("Send the account number to receive the money:"
                   if lang == "en" else "টাকা পাওয়ার অ্যাকাউন্ট নম্বরটি পাঠান:")
+        + "\n\n" + t("withdraw_number_warning", lang)
     )
 
 
@@ -247,6 +252,7 @@ async def withdraw_account(
                 session, db_user, int(data["method_id"]),
                 amount=data["amount"], account_number=account,
             )
+            method = await session.get(PaymentMethod, withdrawal.payment_method_id)
     except InsufficientFundsError:
         await state.clear()
         async with session_factory() as session:
@@ -262,6 +268,23 @@ async def withdraw_account(
         return
     await state.clear()
     await message.answer(
-        t("withdraw_created", lang, amount=money_str(withdrawal.amount)),
+        t("withdraw_created", lang, amount=money_str(withdrawal.amount), account=account),
         reply_markup=home_keyboard(lang),
+    )
+    # The admin gets a DM for every new withdrawal — user, amount, method
+    # and the FULL account number (they need it to send the money), with
+    # Approve/Reject right in the DM. (Deposits and orders already did
+    # this; withdrawals did not — owner order 1 Dec 2026.)
+    name = db_user.first_name or db_user.username or "-"
+    admin_text = (
+        "⬆️ New withdrawal request!\n"
+        f"👤 User: {name} (@{db_user.username or '-'})\n"
+        f"💰 Amount: {money_str(withdrawal.amount)} BDT\n"
+        f"💳 Method: {method.name if method else '-'}\n"
+        f"🔢 Account: {account}\n"
+        "📌 Status: Pending"
+    )
+    await notify_admins(
+        message.bot, admin_text,
+        reply_markup=admin_request_keyboard("wd", withdrawal.id),
     )

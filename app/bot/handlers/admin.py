@@ -505,10 +505,15 @@ async def cb_admin_withdrawal_view(callback: CallbackQuery, lang: str, session_f
     wd_id = int(callback.data.split(":")[3])
     async with session_factory() as session:
         wd = await session.get(WithdrawalRequest, wd_id)
+        user = await session.get(User, wd.user_id) if wd else None
+        method = await session.get(PaymentMethod, wd.payment_method_id) if wd else None
     if wd is None:
         await callback.answer(t("not_found", lang), show_alert=True)
         return
-    text = (f"⬆️ Withdrawal #{wd.id}\n💰 {money_str(wd.amount)} BDT\n"
+    text = (f"⬆️ Withdrawal #{wd.id}\n"
+            f"👤 User: {(user.first_name or user.username) if user else '-'} (@{user.username if user else '-'})\n"
+            f"💰 {money_str(wd.amount)} BDT\n"
+            f"💳 Method: {method.name if method else '-'}\n"
             f"🔢 Account: {wd.account_number or '-'}\n📌 {status_label(wd.status, lang)}")
     await answer_or_edit(callback, text, admin_request_keyboard("wd", wd.id))
 

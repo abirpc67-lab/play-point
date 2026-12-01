@@ -985,13 +985,24 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             if wd is None:
                 raise HTTPException(404, "not found")
             method = await session.get(PaymentMethod, wd.payment_method_id)
-        fields = [("ID", wd.id), ("User ID", wd.user_id),
+            user = await session.get(User, wd.user_id)
+        # Full details (owner order 1 Dec 2026): the admin needs the FULL
+        # account number to send the money — the list page masks it, but
+        # the detail page shows it in full (admin-only page, same as the
+        # free-account password). Plus the user + profile link.
+        fields = [("ID", wd.id),
+                  ("User", f"{user.first_name or '—'} (@{user.username or '—'})" if user else "—"),
+                  ("Telegram ID", user.telegram_id if user else "—"),
                   ("Method", method.name if method else "—"),
                   ("Amount", f"{money_str(wd.amount)} BDT"),
-                  ("Account", mask_account(wd.account_number)),
+                  ("Account", wd.account_number or "—"),
                   ("Status", wd.status), ("Created", _fmt(wd.created_at))]
-        actions = [("Approve", f"/withdrawals/{wd.id}/approve", True),
-                   ("Reject", f"/withdrawals/{wd.id}/reject", True)] if wd.status == "pending" else []
+        if wd.reviewed_by:
+            fields += [("Reviewed by", str(wd.reviewed_by)),
+                       ("Reviewed at", _fmt(wd.reviewed_at))]
+        actions = [("👤 User profile", f"/users/{wd.user_id}", False)]
+        actions += [("Approve", f"/withdrawals/{wd.id}/approve", True),
+                    ("Reject", f"/withdrawals/{wd.id}/reject", True)] if wd.status == "pending" else []
         return render(request, "detail.html", title=f"Withdrawal #{wd.id}", fields=fields, actions=actions,
                       error=error)
 

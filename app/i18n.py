@@ -228,16 +228,28 @@ STRINGS: dict[str, dict[str, str]] = {
     "admin_free_accounts": {"en": "🎮 Free Accounts", "bn": "🎮 Free Accounts"},
     "admin_system": {"en": "⚙️ System", "bn": "⚙️ সিস্টেম"},
     "enter_withdraw_amount": {
-        "en": "💵 Enter withdrawal amount (BDT). Available: {balance} BDT:",
-        "bn": "💵 উত্তোলনের পরিমাণ লিখুন (BDT)। ব্যালেন্স: {balance} BDT:",
+        "en": "💵 Enter withdrawal amount (BDT). Minimum: 10 BDT. Available: {balance} BDT:",
+        "bn": "💵 উত্তোলনের পরিমাণ লিখুন (BDT)। সর্বনিম্ন: ১০ BDT। ব্যালেন্স: {balance} BDT:",
+    },
+    "withdraw_minimum": {
+        "en": "❌ Minimum withdrawal is 10 BDT. Please enter 10 BDT or more.",
+        "bn": "❌ সর্বনিম্ন উত্তোলন ১০ BDT। ১০ BDT বা তার বেশি লিখুন।",
     },
     "insufficient_balance": {
         "en": "❌ Not enough balance. Available: {balance} BDT.",
         "bn": "❌ পর্যাপ্ত ব্যালেন্স নেই। ব্যালেন্স: {balance} BDT।",
     },
     "withdraw_created": {
-        "en": "✅ Withdrawal request created!\n💰 Amount: {amount} BDT\n📌 Status: Pending\n\nThe admin will review and send the money.",
-        "bn": "✅ উত্তোলনের আবেদন তৈরি হয়েছে!\n💰 পরিমাণ: {amount} BDT\n📌 স্ট্যাটাস: Pending\n\nঅ্যাডমিন যাচাই করে টাকা পাঠাবেন।",
+        "en": "✅ Withdrawal request created!\n💰 Amount: {amount} BDT\n📱 Account: {account}\n📌 Status: Pending\n\n⏰ Your money will be sent within 12–24 hours.\n\n⚠️ Double-check the account number — if the money goes to a wrong number, it cannot be returned.\n\nThe admin will review and send the money.",
+        "bn": "✅ উত্তোলনের আবেদন তৈরি হয়েছে!\n💰 পরিমাণ: {amount} BDT\n📱 অ্যাকাউন্ট: {account}\n📌 স্ট্যাটাস: Pending\n\n⏰ টাকা ১২–২৪ ঘণ্টার মধ্যে পাঠানো হবে।\n\n⚠️ অ্যাকাউন্ট নম্বরটা ভালো করে check করো — ভুল নম্বরে টাকা গেলে আর ফেরত পাওয়া যাবে না।\n\nঅ্যাডমিন যাচাই করে টাকা পাঠাবেন।",
+    },
+    "withdraw_time_notice": {
+        "en": "⏰ Your money will be sent within 12–24 hours.",
+        "bn": "⏰ টাকা ১২–২৪ ঘণ্টার মধ্যে পাঠানো হবে।",
+    },
+    "withdraw_number_warning": {
+        "en": "⚠️ Double-check the number before sending! If the money goes to a wrong number, it cannot be returned.",
+        "bn": "⚠️ নম্বরটা পাঠানোর আগে ভালো করে check করো! ভুল নম্বরে টাকা গেলে আর ফেরত পাওয়া যাবে না।",
     },
     "no_orders": {
         "en": "📋 You have no orders yet.",

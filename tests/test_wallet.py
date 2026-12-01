@@ -181,3 +181,16 @@ async def test_sell_reject_releases_pending(session):
     summary = await wallet_svc.wallet_summary(session, user.id)
     assert summary["pending"] == 0
     assert summary["available"] == 0
+
+
+async def test_withdrawal_below_minimum_refused(session):
+    """Minimum withdrawal 10 BDT (owner order 1 Dec 2026): the service
+    refuses 5 BDT even when the balance covers it."""
+    user = await make_user(session, 207)
+    deposit = await _deposit(session, user, "100.00")
+    await wallet_svc.approve_deposit(session, deposit.id, admin_telegram_id=999)
+    method = await make_method(session)
+    with pytest.raises(ValidationError):
+        await payments_svc.create_withdrawal_request(
+            session, user, method.id, "5.00", "01712345678"
+        )
