@@ -48,6 +48,7 @@ from app.models import (
 )
 from app.security import AlreadyProcessedError, ValidationError
 from app.services import admin as admin_svc
+from app.services import free_accounts as free_acct_svc
 from app.services import group_posts as group_posts_svc
 from app.services import messages as messages_svc
 from app.services import orders as orders_svc
@@ -71,6 +72,7 @@ MODULES = [
     ("Buy Orders", "/orders/buy", "🛒"),
     ("Sell Orders", "/orders/sell", "💸"),
     ("Quick Sell Orders", "/orders/quick-sell", "⚡"),
+    ("Free Accounts", "/free-accounts", "🎮"),
     ("Wallet", "/wallet", "👛"),
     ("Deposits", "/deposits", "⬇️"),
     ("Withdrawals", "/withdrawals", "⬆️"),
@@ -941,6 +943,103 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             return RedirectResponse(_with_param(back, "msg", f"Withdrawal #{wd_id} rejected"), status_code=303)
         return RedirectResponse(
             _with_param(f"/withdrawals/{wd_id}", "msg", f"Withdrawal #{wd_id} rejected"),
+            status_code=303)
+
+    # ---------------------------------------------------------------- free accounts
+    @app.get("/free-accounts", response_class=HTMLResponse)
+    async def free_accounts_page(request: Request, status: str = ""):
+        await admin_tid(request)
+        async with session_factory() as session:
+            rows_db = await free_acct_svc.list_requests(session, status=status or None, limit=100)
+            rows = []
+            for r in rows_db:
+                user = await session.get(User, r.user_id)
+                product = await session.get(Product, r.product_id) if r.product_id else None
+                rows.append({
+                    "id": f"FA-{r.id}", "user": f"@{user.username or user.telegram_id}",
+                    "country": product.name if product else "—",
+                    "email": r.email, "status": r.status,
+                    "created": _fmt(r.created_at), "url": f"/free-accounts/{r.id}",
+                    **_list_action_buttons(
+                        f"/free-accounts/{r.id}/approve" if r.status == "pending" else None,
+                        f"/free-accounts/{r.id}/reject" if r.status == "pending" else None,
+                        "/free-accounts"),
+                })
+        return render(request, "table.html", **_table(
+            "Free Play Points Accounts", [("id", "ID"), ("user", "User"), ("country", "Country"),
+                                         ("email", "Email"), ("status", "Status"),
+                                         ("created", "Created"), ("actions", "Actions")], rows))
+
+    @app.get("/free-accounts/{req_id}", response_class=HTMLResponse)
+    async def free_account_detail(request: Request, req_id: int, error: str | None = None):
+        await admin_tid(request)
+        async with session_factory() as session:
+            req = await free_acct_svc.get_request(session, req_id)
+            if req is None:
+                raise HTTPException(404, "not found")
+            user = await session.get(User, req.user_id)
+            product = await session.get(Product, req.product_id) if req.product_id else None
+        # The password is shown in full BY DESIGN — the owner copies it to
+        # his own phone, logs in once, and enables Play Points. Only admins
+        # can open this page; never share the password with anyone else.
+        fields = [("ID", f"FA-{req.id}"), ("User", f"@{user.username or user.telegram_id}"),
+                  ("Telegram ID", user.telegram_id),
+                  ("Country", product.name if product else "—"),
+                  ("Email", req.email), ("Password", req.password),
+                  ("Status", req.status), ("Created", _fmt(req.created_at))]
+        actions = [("👤 User profile", f"/users/{user.id}", False)]
+        if req.status == "pending":
+            actions += [("Approve", f"/free-accounts/{req.id}/approve", True),
+                        ("Reject", f"/free-accounts/{req.id}/reject", True)]
+        return render(request, "detail.html", title=f"Free Account FA-{req.id}",
+                      fields=fields, actions=actions, error=error)
+
+    @app.post("/free-accounts/{req_id}/approve")
+    async def free_account_approve(request: Request, req_id: int, next: str = Form("")):
+        tid = await require_perm(request, "finance.approve")
+        back = _safe_next(next)
+        try:
+            async with session_factory() as session:
+                req = await free_acct_svc.approve_request(session, req_id, tid)
+                user = await session.get(User, req.user_id)
+                product = await session.get(Product, req.product_id) if req.product_id else None
+        except (ValueError, AlreadyProcessedError) as exc:
+            if back:
+                return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
+            return await free_account_detail(request, req_id, error=str(exc))
+        await _notify_user(
+            req.user_id, "🎉 Your free Play Points account is ready! "
+            "The admin enabled Play Points on your account.")
+        await group_posts_svc.post_free_account_approved(
+            bot, req_id=req.id,
+            country_name=product.name if product else "Play Points",
+            buyer_name=(user.first_name or user.username) if user else None,
+            buyer_telegram_id=user.telegram_id if user else None,
+        )
+        if back:
+            return RedirectResponse(_with_param(back, "msg", f"Free account FA-{req_id} approved"), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/free-accounts/{req_id}", "msg", f"Free account FA-{req_id} approved"),
+            status_code=303)
+
+    @app.post("/free-accounts/{req_id}/reject")
+    async def free_account_reject(request: Request, req_id: int, next: str = Form("")):
+        tid = await require_perm(request, "finance.approve")
+        back = _safe_next(next)
+        try:
+            async with session_factory() as session:
+                req = await free_acct_svc.reject_request(session, req_id, tid)
+        except (ValueError, AlreadyProcessedError) as exc:
+            if back:
+                return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
+            return await free_account_detail(request, req_id, error=str(exc))
+        await _notify_user(
+            req.user_id, "❌ Your free Play Points account request was rejected. "
+            "You can try again with correct details.")
+        if back:
+            return RedirectResponse(_with_param(back, "msg", f"Free account FA-{req_id} rejected"), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/free-accounts/{req_id}", "msg", f"Free account FA-{req_id} rejected"),
             status_code=303)
 
     # ---------------------------------------------------------------- payment methods / products / pricing

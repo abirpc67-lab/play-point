@@ -1,27 +1,59 @@
-"""PLAY POINT — Free Items menu (Avira link flow).
+"""PLAY POINT — Free Items menu (Avira link flow + free Play Points accounts).
 
-Owner order 30 Nov 19:12: link flow — the bot gives the user Avira's
-official 92-day Prime trial link; the user completes the signup on
-Avira's page (email -> activation mail -> Accept and install -> password
--> download). Full auto-submit from the bot is impossible: Avira's form
-has reCAPTCHA and the VM egress proxy blocks headless browsers (tested
-30 Nov 19:05-19:15). The stock system (FreeVpnStock table + free_vpn
-service) stays dormant in the background and can be re-enabled if the
-owner stocks accounts later.
+Avira (owner order 30 Nov 19:12): link flow — the bot gives the user
+Avira's official 92-day Prime trial link; the user completes the signup
+on Avira's page (email -> activation mail -> Accept and install ->
+password -> download). Full auto-submit from the bot is impossible:
+Avira's form has reCAPTCHA and the VM egress proxy blocks headless
+browsers (tested 30 Nov 19:05-19:15). The stock system (FreeVpnStock
+table + free_vpn service) stays dormant in the background and can be
+re-enabled if the owner stocks accounts later.
+
+Free Play Points Account (owner order 1 Dec 14:05): the user picks one
+of the 6 Play Credit countries, gives a Google email + password. The
+bot NEVER logs in anywhere — the owner takes the credentials from the
+admin DM / dashboard, logs in on his own phone, enables Play Points,
+then approves from the dashboard. One free account per user, enforced
+in the service. The password message is deleted from the chat right
+after it is saved, and the password is shown only to admins.
 """
 from __future__ import annotations
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from app.bot.handlers.common import answer_or_edit
-from app.bot.keyboards import back_home_keyboard, free_items_keyboard
+from app.bot.handlers.common import answer_or_edit, notify_admins
+from app.bot.keyboards import (
+    admin_request_keyboard,
+    back_home_keyboard,
+    free_items_keyboard,
+)
 from app.i18n import t
+from app.models import Product
+from app.security import ValidationError
+from app.services import free_accounts as free_acct_svc
+from app.services import products as products_svc
 
 AVIRA_TRIAL_URL = "https://campaigns.avira.com/en/crm/trial/prime-trial-3m"
 
 router = Router()
+
+
+class FreeAccountStates(StatesGroup):
+    email = State()
+    password = State()
+    confirm = State()
+
+
+def _looks_like_email(text: str) -> bool:
+    """Light check for the prompt step; the service re-validates strictly."""
+    text = (text or "").strip()
+    if "@" not in text or " " in text:
+        return False
+    local, _, domain = text.partition("@")
+    return bool(local) and "." in domain
 
 
 @router.callback_query(F.data == "menu:free_items")
@@ -52,3 +84,124 @@ async def cb_free_avira_claim_legacy(callback: CallbackQuery, lang: str):
     """Old 🛒 কিনুন buttons from messages sent before the link flow
     (30 Nov 18:58 card) now open the Avira link card instead of dying."""
     await cb_free_avira(callback, lang)
+
+
+@router.callback_query(F.data == "free:playpoints")
+async def cb_free_playpoints(
+    callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext,
+):
+    """Country picker for the free Play Points account (the 6 Play Credit
+    countries). Blocked when the user already has an active request —
+    one free account per user."""
+    async with session_factory() as session:
+        if await free_acct_svc.has_active_request(session, db_user.id):
+            await answer_or_edit(callback, t("free_pp_already", lang), back_home_keyboard(lang))
+            return
+        countries = await products_svc.list_products(session, kind="play_credit")
+    if not countries:
+        await answer_or_edit(callback, t("not_found", lang), back_home_keyboard(lang))
+        return
+    rows = [[InlineKeyboardButton(
+        text=p.name, callback_data=f"free:pp:country:{p.id}",
+    )] for p in countries]
+    rows += back_home_keyboard(lang).inline_keyboard
+    await state.clear()
+    await answer_or_edit(
+        callback, t("free_pp_choose_country", lang),
+        InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+
+
+@router.callback_query(F.data.startswith("free:pp:country:"))
+async def cb_free_pp_country(
+    callback: CallbackQuery, lang: str, session_factory, state: FSMContext,
+):
+    product_id = int(callback.data.split(":")[3])
+    async with session_factory() as session:
+        product = await session.get(Product, product_id)
+    if product is None or not product.is_active or product.kind != "play_credit":
+        await callback.answer(t("not_found", lang), show_alert=True)
+        return
+    await state.update_data(product_id=product.id, product_name=product.name)
+    await state.set_state(FreeAccountStates.email)
+    await answer_or_edit(callback, t("free_pp_ask_email", lang), back_home_keyboard(lang))
+
+
+@router.message(FreeAccountStates.email)
+async def msg_free_pp_email(message: Message, lang: str, state: FSMContext):
+    email = (message.text or "").strip()
+    if not _looks_like_email(email):
+        await message.answer(t("free_pp_invalid_email", lang))
+        return
+    await state.update_data(email=email)
+    await state.set_state(FreeAccountStates.password)
+    await message.answer(t("free_pp_ask_password", lang))
+
+
+@router.message(FreeAccountStates.password)
+async def msg_free_pp_password(message: Message, lang: str, state: FSMContext):
+    password = (message.text or "").strip()
+    if not password:
+        await message.answer(t("free_pp_ask_password", lang))
+        return
+    # Safety: remove the password from the chat history right away.
+    try:
+        await message.delete()
+    except Exception:
+        pass
+    await state.update_data(password=password)
+    await state.set_state(FreeAccountStates.confirm)
+    data = await state.get_data()
+    text = (
+        f"{t('free_pp_confirm_title', lang)}\n\n"
+        f"🌍 Country: {data.get('product_name', '—')}\n"
+        f"📧 Email: {data.get('email', '—')}\n"
+        f"🔑 Password: ••••••\n\n"
+        f"{t('free_pp_confirm_note', lang)}"
+    )
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Confirm", callback_data="free:pp:confirm"),
+         InlineKeyboardButton(text="❌ Cancel", callback_data="free:pp:cancel")],
+        *back_home_keyboard(lang).inline_keyboard,
+    ])
+    await message.answer(text, reply_markup=keyboard)
+
+
+@router.callback_query(F.data == "free:pp:confirm")
+async def cb_free_pp_confirm(
+    callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext,
+):
+    data = await state.get_data()
+    try:
+        async with session_factory() as session:
+            req = await free_acct_svc.create_request(
+                session, db_user, int(data["product_id"]),
+                data["email"], data["password"],
+            )
+    except (ValidationError, KeyError, ValueError) as exc:
+        await state.clear()
+        await answer_or_edit(callback, f"❌ {exc}", back_home_keyboard(lang))
+        return
+    await state.clear()
+    await answer_or_edit(callback, t("free_pp_created", lang), back_home_keyboard(lang))
+    name = db_user.first_name or db_user.username or "-"
+    admin_text = (
+        f"🎮 New free Play Points account request FA-{req.id}\n"
+        f"👤 {name} (@{db_user.username or '-'})\n"
+        f"🆔 {db_user.telegram_id}\n"
+        f"🌍 Country: {data.get('product_name', '—')}\n"
+        f"📧 Email: {req.email}\n"
+        f"🔑 Password: {req.password}"
+    )
+    await notify_admins(
+        callback.bot, admin_text,
+        reply_markup=admin_request_keyboard("fa", req.id),
+    )
+
+
+@router.callback_query(F.data == "free:pp:cancel")
+async def cb_free_pp_cancel(callback: CallbackQuery, lang: str, state: FSMContext):
+    await state.clear()
+    await answer_or_edit(
+        callback, t("free_pp_cancelled", lang), free_items_keyboard(lang),
+    )

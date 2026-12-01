@@ -44,6 +44,20 @@ def payment_proof_group_id() -> int:
     return get_settings().payment_proof_chat_id
 
 
+# Main & Support group, when FORCE_JOIN_CHAT_IDS is not configured.
+MAIN_GROUP_CHAT_ID = -5362892194
+
+
+def main_group_chat_id() -> int:
+    """Main & Support group chat ID: the 2nd force-join group, else the
+    known group ID. (Twin of app.bot.handlers.welcome.main_group_chat_id
+    — same value, kept here so the service layer does not import a
+    handler module.)"""
+    settings = get_settings()
+    if len(settings.force_join_chat_ids) >= 2:
+        return settings.force_join_chat_ids[1]
+    return MAIN_GROUP_CHAT_ID
+
 SEP = "────────────────"
 
 
@@ -133,6 +147,70 @@ def build_payment_success_text(
     lines.append(f"🆔 Ref ID : {ref}")
     lines += [SEP, f"📅 {dhaka_long_str(when)}"]
     return "\n".join(lines)
+
+
+def build_free_account_text(
+    *,
+    ref: str,
+    country_name: str,
+    buyer_name: str | None = None,
+    buyer_telegram_id: int | None = None,
+    when: datetime | None = None,
+) -> str:
+    """Announcement for an approved free Play Points account, same Satu
+    Digital layout as the payment posts (owner order 1 Dec 14:05: post
+    to the Main group like the earlier posts, and to the Payment Proof
+    group too). No price — it was free."""
+    lines = [
+        "🎁 Free Play Points Account",
+        SEP,
+        f"👤 User : {mask_buyer(buyer_name, buyer_telegram_id)}",
+        f"🛍️ Product : {country_name} Play Points Account",
+        "💰 Total : FREE",
+        f"🆔 Ref ID : {ref}",
+        SEP,
+        f"📅 {dhaka_long_str(when)}",
+    ]
+    return "\n".join(lines)
+
+
+async def post_free_account_approved(
+    bot,
+    *,
+    req_id: int,
+    country_name: str,
+    buyer_name: str | None = None,
+    buyer_telegram_id: int | None = None,
+) -> bool:
+    """Post the free-account approval to BOTH groups — Main & Support
+    and Payment Proof — same text, retry once per group. Never raises;
+    returns True only when both groups got the post."""
+    if bot is None:
+        logger.warning("group free-account post skipped (req=%s): no bot", req_id)
+        return False
+    text = build_free_account_text(
+        ref=f"FA-{req_id}", country_name=country_name,
+        buyer_name=buyer_name, buyer_telegram_id=buyer_telegram_id,
+    )
+    ok = True
+    for chat_id in (main_group_chat_id(), payment_proof_group_id()):
+        sent = False
+        for attempt in (1, 2):
+            try:
+                await bot.send_message(chat_id, text)
+                logger.info(
+                    "group free-account post sent (req=%s chat=%s attempt=%s)",
+                    req_id, chat_id, attempt)
+                sent = True
+                break
+            except Exception:  # noqa: BLE001 — retry once, then give up
+                logger.warning(
+                    "group free-account post failed (req=%s chat=%s attempt=%s)",
+                    req_id, chat_id, attempt, exc_info=True)
+                if attempt == 1:
+                    await asyncio.sleep(2)
+        ok = ok and sent
+    return ok
 
 
 def _resolve_proof_file(proof_path: str | None) -> Path | None:

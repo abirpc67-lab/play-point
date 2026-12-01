@@ -27,6 +27,7 @@ from app.models import (
 )
 from app.security import AlreadyProcessedError, PermissionDeniedError, ValidationError
 from app.services import admin as admin_svc
+from app.services import free_accounts as free_acct_svc
 from app.services import group_posts as group_posts_svc
 from app.services import orders as orders_svc
 from app.services import payments as payments_svc
@@ -344,6 +345,92 @@ async def cb_admin_deposit_reject(callback: CallbackQuery, lang: str, session_fa
     await _notify(callback.bot, user.telegram_id, "❌ Your deposit request was rejected.")
     await callback.answer("Rejected")
     await cb_admin_deposits(callback, lang, session_factory)
+
+
+@router.callback_query(F.data == "admin:free_accounts")
+async def cb_admin_free_accounts(callback: CallbackQuery, lang: str, session_factory):
+    """Pending free Play Points account requests (owner enables Play
+    Points himself, then approves here)."""
+    if not await _check_admin(callback, session_factory, "finance.view"):
+        await _deny(callback, lang)
+        return
+    async with session_factory() as session:
+        rows = await free_acct_svc.list_requests(session, status="pending", limit=10)
+    kb_rows = [[InlineKeyboardButton(
+        text=f"FA-{r.id} • {r.email}",
+        callback_data=f"admin:fa:view:{r.id}",
+    )] for r in rows]
+    if not kb_rows:
+        kb_rows = [[InlineKeyboardButton(text="— No pending requests —", callback_data="admin:home")]]
+    kb_rows.append([InlineKeyboardButton(text="⬅️ Admin", callback_data="admin:home")])
+    await answer_or_edit(
+        callback, "🎮 Pending free Play Points accounts",
+        InlineKeyboardMarkup(inline_keyboard=kb_rows))
+
+
+@router.callback_query(F.data.startswith("admin:fa:view:"))
+async def cb_admin_free_account_view(callback: CallbackQuery, lang: str, session_factory):
+    req_id = int(callback.data.split(":")[3])
+    async with session_factory() as session:
+        req = await free_acct_svc.get_request(session, req_id)
+        user = await session.get(User, req.user_id) if req else None
+        product = await session.get(Product, req.product_id) if req and req.product_id else None
+    if req is None:
+        await callback.answer(t("not_found", lang), show_alert=True)
+        return
+    text = (f"🎮 Free account FA-{req.id}\n"
+            f"👤 @{user.username or user.telegram_id} ({user.telegram_id})\n"
+            f"🌍 Country: {product.name if product else '—'}\n"
+            f"📧 Email: {req.email}\n"
+            f"🔑 Password: {req.password}\n"
+            f"📌 {status_label(req.status, lang)}")
+    await answer_or_edit(callback, text, admin_request_keyboard("fa", req.id))
+
+
+@router.callback_query(F.data.startswith("admin:fa:approve:"))
+async def cb_admin_free_account_approve(callback: CallbackQuery, lang: str, session_factory):
+    if not await _check_admin(callback, session_factory, "finance.approve"):
+        await _deny(callback, lang)
+        return
+    req_id = int(callback.data.split(":")[3])
+    try:
+        async with session_factory() as session:
+            req = await free_acct_svc.approve_request(session, req_id, callback.from_user.id)
+            await admin_svc.audit(session, callback.from_user.id, "free_account.approve", f"free_account={req.id}")
+            user = await session.get(User, req.user_id)
+            product = await session.get(Product, req.product_id) if req.product_id else None
+    except (ValidationError, AlreadyProcessedError) as exc:
+        await callback.answer(str(exc), show_alert=True)
+        return
+    await _notify(callback.bot, user.telegram_id,
+                  t("free_pp_approved_user", user.language or "en"))
+    await group_posts_svc.post_free_account_approved(
+        callback.bot, req_id=req.id,
+        country_name=product.name if product else "Play Points",
+        buyer_name=(user.first_name or user.username) if user else None,
+        buyer_telegram_id=user.telegram_id if user else None,
+    )
+    await callback.answer("Approved ✅")
+    await cb_admin_free_accounts(callback, lang, session_factory)
+
+
+@router.callback_query(F.data.startswith("admin:fa:reject:"))
+async def cb_admin_free_account_reject(callback: CallbackQuery, lang: str, session_factory):
+    if not await _check_admin(callback, session_factory, "finance.approve"):
+        await _deny(callback, lang)
+        return
+    req_id = int(callback.data.split(":")[3])
+    try:
+        async with session_factory() as session:
+            req = await free_acct_svc.reject_request(session, req_id, callback.from_user.id)
+            user = await session.get(User, req.user_id)
+    except (ValidationError, AlreadyProcessedError) as exc:
+        await callback.answer(str(exc), show_alert=True)
+        return
+    await _notify(callback.bot, user.telegram_id,
+                  t("free_pp_rejected_user", user.language or "en"))
+    await callback.answer("Rejected")
+    await cb_admin_free_accounts(callback, lang, session_factory)
 
 
 @router.callback_query(F.data == "admin:withdrawals")

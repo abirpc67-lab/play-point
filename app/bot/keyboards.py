@@ -75,6 +75,10 @@ def free_items_keyboard(lang: str) -> InlineKeyboardMarkup:
             text=t("free_item_avira", lang),
             callback_data="free:avira",
         )],
+        [InlineKeyboardButton(
+            text=t("free_item_playpoints", lang),
+            callback_data="free:playpoints",
+        )],
         [
             InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),
             InlineKeyboardButton(text=t("home", lang), callback_data="nav:home"),
@@ -269,6 +273,7 @@ def admin_keyboard(lang: str) -> InlineKeyboardMarkup:
             InlineKeyboardButton(text=t("admin_reports", lang), callback_data="admin:reports"),
             InlineKeyboardButton(text=t("admin_system", lang), callback_data="admin:system"),
         ],
+        [InlineKeyboardButton(text=t("admin_free_accounts", lang), callback_data="admin:free_accounts")],
         [InlineKeyboardButton(text=t("home", lang), callback_data="nav:home")],
     ]
     return InlineKeyboardMarkup(inline_keyboard=rows)

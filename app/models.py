@@ -19,6 +19,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -406,6 +407,47 @@ class WithdrawalRequest(Base, TimestampMixin):
 
     user: Mapped["User"] = relationship("User")
     payment_method: Mapped["PaymentMethod"] = relationship("PaymentMethod")
+
+
+class FreeAccountRequest(Base, TimestampMixin):
+    """Free Play Points account request (owner order 1 Dec 2026).
+
+    The user picks a country (one of the 6 active Play Credit countries)
+    and gives a Google email + password. The bot NEVER logs in itself —
+    the owner takes the credentials from the dashboard / admin DM, logs
+    in on his own phone, enables Play Points, then approves here.
+
+    One free account per user (owner order, "must be"): the partial
+    unique index below blocks a second request while a pending or
+    approved one exists. A rejected request may be retried — no free
+    account was delivered, so the one-free rule is not broken.
+
+    The password is stored in plaintext BY DESIGN — the owner needs it
+    to log in — and is shown only to admins (dashboard detail page and
+    the admin DM). Anyone with dashboard admin access can see it.
+    """
+    __tablename__ = "free_account_requests"
+    __table_args__ = (
+        Index(
+            "uq_free_account_active_user", "user_id", unique=True,
+            sqlite_where=text("status IN ('pending', 'approved')"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id"))
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    password: Mapped[str] = mapped_column(String(512), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending", nullable=False
+    )  # pending | approved | rejected
+    reviewed_by: Mapped[int | None] = mapped_column(Integer)
+    review_note: Mapped[str | None] = mapped_column(Text)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped["User"] = relationship("User")
+    product: Mapped["Product"] = relationship("Product")
 
 
 class PaymentSubmission(Base, TimestampMixin):
