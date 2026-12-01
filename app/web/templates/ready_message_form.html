@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+{% if error %}
+<p class="error-banner">❌ {{ error }}</p>
+{% endif %}
+<h2>✏️ Edit — {{ row.title }}</h2>
+<form method="post" action="/ready-messages/{{ row.id }}/edit" class="form">
+  <label>Key (can't change)<input type="text" value="{{ row.key }}" disabled></label>
+  <label>Category<input type="text" name="category" value="{{ row.category }}"></label>
+  <label>Title<input type="text" name="title" value="{{ row.title }}"></label>
+  <label>English text<textarea name="text_en" rows="5">{{ row.text_en }}</textarea></label>
+  <label>Bangla text<textarea name="text_bn" rows="5">{{ row.text_bn }}</textarea></label>
+  <button type="submit">💾 Save</button>
+  <a class="btn" href="/ready-messages">⬅️ Back</a>
+</form>
+{% endblock %}

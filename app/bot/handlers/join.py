@@ -57,6 +57,26 @@ async def show_join_screen(target, lang: str) -> None:
     )
 
 
+async def missing_groups(bot, telegram_id: int) -> list[str] | None:
+    """Group names the user is NOT a member of right now (empty list =
+    member of all force-join groups; None = the check itself failed).
+    Used by Verify AND by the leave-guard middleware: a user who
+    leaves any group loses bot access until they re-join."""
+    settings = get_settings()
+    chat_ids = settings.force_join_chat_ids
+    if not chat_ids or len(chat_ids) != len(GROUP_LINKS):
+        return []
+    missing: list[str] = []
+    try:
+        for chat_id, name in zip(chat_ids, GROUP_NAMES):
+            member = await bot.get_chat_member(chat_id, telegram_id)
+            if member.status not in JOINED_STATUSES:
+                missing.append(name)
+    except Exception:
+        return None
+    return missing
+
+
 @router.callback_query(F.data == "join:verify")
 async def cb_verify_join(
     callback: CallbackQuery, db_user, lang: str, session_factory,
@@ -66,13 +86,8 @@ async def cb_verify_join(
     if not chat_ids or len(chat_ids) != len(GROUP_LINKS):
         await callback.answer(t("join_check_failed", lang), show_alert=True)
         return
-    missing: list[str] = []
-    try:
-        for chat_id, name in zip(chat_ids, GROUP_NAMES):
-            member = await callback.bot.get_chat_member(chat_id, db_user.telegram_id)
-            if member.status not in JOINED_STATUSES:
-                missing.append(name)
-    except Exception:
+    missing = await missing_groups(callback.bot, db_user.telegram_id)
+    if missing is None:
         await callback.answer(t("join_check_failed", lang), show_alert=True)
         return
     if missing:

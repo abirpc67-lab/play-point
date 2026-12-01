@@ -36,6 +36,24 @@ async def ask_user_for_code(bot, user, req) -> None:
         pass
 
 
+async def ask_user_for_new_password(bot, user, req) -> None:
+    """Auto-reply when the admin marks the password incorrect: ask the
+    user to reset (Forgot password) and send the NEW password, with a
+    'Send new password' button. Best-effort — never raises."""
+    lang = user.language or "en"
+    text = t("free_password_wrong_user", lang)
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(
+            text=t("free_new_password_button", lang),
+            callback_data=f"free:pp:new_password:{req.id}",
+        ),
+    ]])
+    try:
+        await bot.send_message(user.telegram_id, text, reply_markup=keyboard)
+    except Exception:
+        pass
+
+
 async def notify_admins(bot, text: str, reply_markup: InlineKeyboardMarkup | None = None) -> None:
     """DM every admin. A notification failure is swallowed — it must never
     break the order that triggered it."""

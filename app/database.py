@@ -115,6 +115,9 @@ async def ensure_free_account_columns(engine: AsyncEngine | None = None) -> None
         ("code_received_at", "DATETIME"),
         ("logged_out", "BOOLEAN"),
         ("logged_out_at", "DATETIME"),
+        ("password_incorrect", "BOOLEAN"),
+        ("password_attempts", "INTEGER"),
+        ("password_incorrect_at", "DATETIME"),
     )
     async with eng.begin() as conn:
         if eng.dialect.name == "sqlite":
@@ -122,7 +125,7 @@ async def ensure_free_account_columns(engine: AsyncEngine | None = None) -> None
             existing = {row[1] for row in rows}
             for column, col_type in columns:
                 if column not in existing:
-                    default = " DEFAULT 0" if column == "logged_out" else ""
+                    default = " DEFAULT 0" if column in ("logged_out", "password_incorrect", "password_attempts") else ""
                     await conn.execute(
                         text(f"ALTER TABLE free_account_requests ADD COLUMN {column} {col_type}{default}")
                     )
@@ -160,6 +163,10 @@ async def init_db(engine: AsyncEngine | None = None) -> None:
     await ensure_payment_proof_columns(eng)
     await ensure_free_account_columns(eng)
     async with async_sessionmaker(eng, expire_on_commit=False)() as session:
+        from app.services import ready_messages as ready_svc  # noqa: PLC0415
+        added = await ready_svc.ensure_seed(session)
+        if added:
+            logger.info("Seeded %s ready messages.", added)
         result = await session.execute(select(SystemSetting).limit(1))
         if result.scalar_one_or_none() is None:
             session.add(

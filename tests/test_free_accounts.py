@@ -100,6 +100,32 @@ async def test_free_country_rule_usa_only(session_factory):
         assert await free_acct_svc.find_buy_account_product(s, usa) is None
 
 
+async def test_password_incorrect_flow(session_factory):
+    """Owner order 1 Dec 2026: one wrong password costs the user
+    nothing — the admin marks it (attempts counted), the bot auto-asks
+    for a new one, the user sends it after resetting, approve unblocks."""
+    user, product = await _seed(session_factory)
+    async with session_factory() as s:
+        req = await free_acct_svc.create_request(s, user, product.id, "a@gmail.com", "oldpw")
+        marked = await free_acct_svc.mark_password_incorrect(s, req.id, 8502501681)
+        assert marked.password_incorrect is True
+        assert marked.password_attempts == 1
+        assert marked.status == "pending"  # no penalty — still pending
+        await free_acct_svc.mark_password_incorrect(s, req.id, 8502501681)
+        assert (await free_acct_svc.get_request(s, req.id)).password_attempts == 2
+        updated = await free_acct_svc.update_password(s, req.id, "newpw456")
+        assert updated.password == "newpw456"
+        assert updated.password_incorrect is False
+        with pytest.raises(ValidationError, match="password is required"):
+            await free_acct_svc.update_password(s, req.id, "   ")
+        await free_acct_svc.mark_logged_out(s, req.id, 8502501681)
+        await free_acct_svc.approve_request(s, req.id, 8502501681)
+        with pytest.raises(AlreadyProcessedError):
+            await free_acct_svc.mark_password_incorrect(s, req.id, 8502501681)
+        with pytest.raises(AlreadyProcessedError):
+            await free_acct_svc.update_password(s, req.id, "x")
+
+
 async def test_code_request_submit_flow(session_factory):
     """Admin requests WHATEVER code Google wants; the user sends it."""
     user, product = await _seed(session_factory)
@@ -234,6 +260,74 @@ async def test_web_free_accounts_request_code(tmp_path):
         assert resp.status_code == 303, resp.text
         resp = client.post(f"/free-accounts/{req.id}/approve", follow_redirects=False)
         assert resp.status_code == 303, resp.text
+    finally:
+        await eng.dispose()
+
+
+async def test_web_free_accounts_password_incorrect_and_send_message(tmp_path):
+    """Dashboard 'Password ভুল' marks the request and the bot auto-asks
+    the user for a new password; the detail page also sends ready
+    messages to the user."""
+    from app.services import ready_messages as ready_svc  # noqa: PLC0415
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        user, product = await _seed(factory)
+        async with factory() as s:
+            req = await free_acct_svc.create_request(s, user, product.id, "a@gmail.com", "pw123")
+            await ready_svc.ensure_seed(s)
+            template = (await ready_svc.list_active(s))[0]
+            await s.commit()
+        resp = client.post(f"/free-accounts/{req.id}/password-incorrect", follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        assert len(fake.sent) == 1
+        assert fake.sent[0][0] == 771
+        assert "incorrect" in fake.sent[0][1]
+        async with factory() as s:
+            fresh = await free_acct_svc.get_request(s, req.id)
+            assert fresh.password_incorrect is True
+            assert fresh.password_attempts == 1
+        resp = client.get(f"/free-accounts/{req.id}")
+        assert resp.status_code == 200, resp.text
+        assert "WRONG" in resp.text
+        assert "Password ভুল" in resp.text
+        assert "Ready message" in resp.text
+        resp = client.post(
+            f"/free-accounts/{req.id}/send-message",
+            data={"template_id": template.id}, follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        assert len(fake.sent) == 2
+        assert fake.sent[1][0] == 771
+    finally:
+        await eng.dispose()
+
+
+async def test_web_ready_messages_page(tmp_path):
+    """Ready Messages library: seeded texts listed, add works, send by
+    Telegram ID works."""
+    from app.services import ready_messages as ready_svc  # noqa: PLC0415
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        async with factory() as s:
+            await ready_svc.ensure_seed(s)
+        resp = client.get("/ready-messages")
+        assert resp.status_code == 200, resp.text
+        assert "Free Items" in resp.text
+        assert "Password incorrect" in resp.text
+        assert "Add new" in resp.text
+        resp = client.post("/ready-messages/add", data={
+            "key": "custom_hi", "category": "💬 General", "title": "Hi",
+            "text_en": "Hello there", "text_bn": "হ্যালো"}, follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        resp = client.get("/ready-messages")
+        assert "Hello there" in resp.text
+        async with factory() as s:
+            row = next(m for m in await ready_svc.list_all(s) if m.key == "custom_hi")
+        resp = client.post(f"/ready-messages/{row.id}/send", data={"telegram_id": "771"}, follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        assert len(fake.sent) == 1
+        assert fake.sent[0] == (771, "Hello there")
     finally:
         await eng.dispose()
 

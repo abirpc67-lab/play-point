@@ -207,3 +207,39 @@ async def mark_logged_out(session, req_id: int, reviewer_tid: int) -> FreeAccoun
     req.reviewed_by = reviewer_tid
     await session.commit()
     return req
+
+
+async def mark_password_incorrect(session, req_id: int, reviewer_tid: int) -> FreeAccountRequest:
+    """The password the user gave does not log in. One wrong password
+    costs the user nothing (owner order 1 Dec 2026) — the attempt is
+    only counted so the admin can see it; the bot auto-replies asking
+    the user to reset (Forgot password) and send the NEW password."""
+    req = await get_request(session, req_id)
+    if req is None:
+        raise ValidationError("request not found")
+    if req.status != "pending":
+        raise AlreadyProcessedError(f"request already {req.status}")
+    req.password_incorrect = True
+    req.password_attempts = (req.password_attempts or 0) + 1
+    req.password_incorrect_at = utcnow()
+    req.reviewed_by = reviewer_tid
+    await session.commit()
+    return req
+
+
+async def update_password(session, req_id: int, new_password: str) -> FreeAccountRequest:
+    """Save the NEW password the user sent after resetting it. Pending
+    only; clears the incorrect flag so the admin can try logging in
+    again. The old password is replaced, never kept."""
+    req = await get_request(session, req_id)
+    if req is None:
+        raise ValidationError("request not found")
+    if req.status != "pending":
+        raise AlreadyProcessedError(f"request already {req.status}")
+    new_password = (new_password or "").strip()
+    if not new_password:
+        raise ValidationError("password is required")
+    req.password = new_password
+    req.password_incorrect = False
+    await session.commit()
+    return req

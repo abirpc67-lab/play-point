@@ -71,6 +71,49 @@ class UserMiddleware(BaseMiddleware):
                 )
                 return None
 
+            # Leave-guard (owner order 1 Dec 2026, MUST): a user who
+            # leaves ANY force-join group loses bot access until they
+            # re-join (Verify again). Checked on every private update
+            # for verified users; a failed check fails open (the next
+            # update checks again) so a Telegram hiccup never locks
+            # everyone out.
+            if (
+                not is_admin
+                and db_user.join_verified
+                and getattr(event, "chat", None) is not None
+                and getattr(event.chat, "type", None) == "private"
+            ):
+                bot = data.get("bot")
+                if bot is not None:
+                    from app.bot.handlers.join import GROUP_LINKS, missing_groups
+                    from app.bot.keyboards import join_keyboard
+                    missing = await missing_groups(bot, user.id)
+                    if missing:
+                        db_user.join_verified = False
+                        await session.commit()
+                        logger.warning(
+                            "leave-guard: user %s left %s; bot access revoked",
+                            user.id, "+".join(missing),
+                        )
+                        text = t(
+                            "join_left", db_user.language,
+                            groups=" + ".join(missing),
+                        )
+                        try:
+                            if isinstance(event, CallbackQuery):
+                                from app.bot.handlers.common import answer_or_edit
+                                await answer_or_edit(
+                                    event, text, join_keyboard(db_user.language, GROUP_LINKS)
+                                )
+                            elif isinstance(event, Message):
+                                await event.answer(
+                                    text,
+                                    reply_markup=join_keyboard(db_user.language, GROUP_LINKS),
+                                )
+                        except Exception:
+                            logger.exception("failed to send leave-guard reply")
+                        return None
+
         return await handler(event, data)
 
     async def _reply_blocked(self, event: TelegramObject, text: str) -> None:

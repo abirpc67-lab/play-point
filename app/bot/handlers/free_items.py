@@ -33,7 +33,7 @@ from app.bot.keyboards import (
     free_items_keyboard,
 )
 from app.i18n import t
-from app.models import Product
+from app.models import Product, User
 from app.security import ValidationError
 from app.services import free_accounts as free_acct_svc
 from app.services import products as products_svc
@@ -48,6 +48,7 @@ class FreeAccountStates(StatesGroup):
     password = State()
     confirm = State()
     waiting_code = State()  # user is sending the login code the admin asked for
+    new_password = State()  # user is sending a NEW password after a wrong one
 
 
 def _looks_like_email(text: str) -> bool:
@@ -288,5 +289,57 @@ async def msg_free_pp_code(message: Message, lang: str, session_factory, state: 
           username=(user.username or "-") if user else "-",
           telegram_id=user.telegram_id if user else "-",
           type_label=type_label, code=code),
+        reply_markup=admin_request_keyboard("fa", req.id),
+    )
+
+
+@router.callback_query(F.data.startswith("free:pp:new_password:"))
+async def cb_free_pp_new_password(
+    callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext,
+):
+    """User taps 'Send new password' after the admin marked the old one
+    incorrect — the next text they send replaces the saved password."""
+    req_id = int(callback.data.split(":")[3])
+    async with session_factory() as session:
+        req = await free_acct_svc.get_request(session, req_id)
+    if req is None or req.user_id != db_user.id or req.status != "pending":
+        await callback.answer(t("not_found", lang), show_alert=True)
+        return
+    await state.update_data(new_password_req_id=req.id)
+    await state.set_state(FreeAccountStates.new_password)
+    await answer_or_edit(callback, t("free_new_password_ask", lang), back_home_keyboard(lang))
+
+
+@router.message(FreeAccountStates.new_password)
+async def msg_free_pp_new_password(message: Message, lang: str, session_factory, state: FSMContext):
+    """Save the NEW password (after the user reset it), delete it from
+    the chat (like the first password), and tell the admins to retry."""
+    password = (message.text or "").strip()
+    data = await state.get_data()
+    req_id = data.get("new_password_req_id")
+    if not password or not req_id:
+        await message.answer(t("free_new_password_ask", lang))
+        return
+    try:
+        async with session_factory() as session:
+            req = await free_acct_svc.update_password(session, int(req_id), password)
+            user = await session.get(User, req.user_id)
+    except (ValidationError, ValueError) as exc:
+        await state.clear()
+        await message.answer(f"❌ {exc}")
+        return
+    await state.clear()
+    # Safety: remove the password from the chat history right away.
+    try:
+        await message.delete()
+    except Exception:
+        pass
+    await message.answer(t("free_new_password_saved", lang))
+    await notify_admins(
+        message.bot,
+        t("free_password_received_admin", "en", req_id=req.id,
+          username=(user.username or "-") if user else "-",
+          telegram_id=user.telegram_id if user else "-",
+          password=password),
         reply_markup=admin_request_keyboard("fa", req.id),
     )

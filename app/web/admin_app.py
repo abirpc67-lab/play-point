@@ -21,7 +21,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.bot.handlers.common import ask_user_for_code
+from app.bot.handlers.common import ask_user_for_code, ask_user_for_new_password
 from app.config import Settings
 from app.models import (
     ActivityLog,
@@ -56,6 +56,7 @@ from app.services import orders as orders_svc
 from app.services import payments as payments_svc
 from app.services import products as products_svc
 from app.services import proofs as proofs_svc
+from app.services import ready_messages as ready_svc
 from app.services import reports as reports_svc
 from app.services import users as users_svc
 from app.services import wallet as wallet_svc
@@ -69,6 +70,7 @@ MODULES = [
     ("Overview", "/", "🏠"),
     ("Users", "/users", "👥"),
     ("Messages", "/messages", "💬"),
+    ("Ready Messages", "/ready-messages", "📩"),
     ("Orders", "/orders", "📋"),
     ("Buy Orders", "/orders/buy", "🛒"),
     ("Sell Orders", "/orders/sell", "💸"),
@@ -960,6 +962,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                     "id": f"FA-{r.id}", "user": f"@{user.username or user.telegram_id}",
                     "country": product.name if product else "—",
                     "email": r.email, "status": r.status,
+                    "password": f"❌ WRONG ×{r.password_attempts}" if r.password_incorrect else "—",
                     "created": _fmt(r.created_at), "url": f"/free-accounts/{r.id}",
                     **_list_action_buttons(
                         f"/free-accounts/{r.id}/approve" if r.status == "pending" else None,
@@ -969,6 +972,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         return render(request, "table.html", **_table(
             "Free Play Points Accounts", [("id", "ID"), ("user", "User"), ("country", "Country"),
                                          ("email", "Email"), ("status", "Status"),
+                                         ("password", "Password"),
                                          ("created", "Created"), ("actions", "Actions")], rows))
 
     @app.get("/free-accounts/{req_id}", response_class=HTMLResponse)
@@ -980,6 +984,10 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 raise HTTPException(404, "not found")
             user = await session.get(User, req.user_id)
             product = await session.get(Product, req.product_id) if req.product_id else None
+            ready_messages = [
+                {"id": m.id, "category": m.category, "title": m.title}
+                for m in await ready_svc.list_active(session)
+            ]
         # The password is shown in full BY DESIGN — the owner copies it to
         # his own phone, logs in once, and enables Play Points. Only admins
         # can open this page; never share the password with anyone else.
@@ -989,10 +997,13 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 f"{free_acct_svc.CODE_TYPES.get(req.code_type or 'otp', req.code_type or '')}"
                 f" → {req.code_value or '⏳ waiting…'}"
             )
+        password_display = req.password
+        if req.password_incorrect:
+            password_display += f" ❌ WRONG (attempts: {req.password_attempts})"
         fields = [("ID", f"FA-{req.id}"), ("User", f"@{user.username or user.telegram_id}"),
                   ("Telegram ID", user.telegram_id),
                   ("Country", product.name if product else "—"),
-                  ("Email", req.email), ("Password", req.password),
+                  ("Email", req.email), ("Password", password_display),
                   ("Code", code_display),
                   ("Logged out", "✅ Yes" if req.logged_out else "❌ Not yet"),
                   ("Status", req.status), ("Created", _fmt(req.created_at))]
@@ -1015,6 +1026,9 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             "req_id": req.id, "steps": steps,
             "code_type": req.code_type or "otp", "code_note": req.code_note or "",
             "code_value": req.code_value, "logged_out": req.logged_out,
+            "password_incorrect": req.password_incorrect,
+            "password_attempts": req.password_attempts,
+            "ready_messages": ready_messages,
         }
         return render(request, "detail.html", title=f"Free Account FA-{req.id}",
                       fields=fields, actions=actions, error=error,
@@ -1089,6 +1103,52 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await free_account_detail(request, req_id, error=str(exc))
         msg = f"FA-{req_id} marked logged out — you can approve now"
+        if back:
+            return RedirectResponse(_with_param(back, "msg", msg), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/free-accounts/{req_id}", "msg", msg), status_code=303)
+
+    @app.post("/free-accounts/{req_id}/password-incorrect")
+    async def free_account_password_incorrect(request: Request, req_id: int, next: str = Form("")):
+        """The password does not log in. Mark it and the bot auto-asks
+        the user to reset (Forgot password) and send the NEW password.
+        One wrong password costs the user nothing."""
+        tid = await require_perm(request, "finance.approve")
+        back = _safe_next(next)
+        try:
+            async with session_factory() as session:
+                req = await free_acct_svc.mark_password_incorrect(session, req_id, tid)
+                user = await session.get(User, req.user_id)
+        except (ValueError, AlreadyProcessedError) as exc:
+            if back:
+                return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
+            return await free_account_detail(request, req_id, error=str(exc))
+        if bot is not None and user is not None:
+            await ask_user_for_new_password(bot, user, req)
+        msg = f"FA-{req_id} password marked incorrect — the user was asked for a new password"
+        if back:
+            return RedirectResponse(_with_param(back, "msg", msg), status_code=303)
+        return RedirectResponse(
+            _with_param(f"/free-accounts/{req_id}", "msg", msg), status_code=303)
+
+    @app.post("/free-accounts/{req_id}/send-message")
+    async def free_account_send_message(
+        request: Request, req_id: int,
+        template_id: int = Form(...), next: str = Form(""),
+    ):
+        """Send one ready message to this request's user, in their language."""
+        tid = await require_perm(request, "finance.approve")
+        back = _safe_next(next)
+        async with session_factory() as session:
+            req = await free_acct_svc.get_request(session, req_id)
+            template = await ready_svc.get_message(session, template_id)
+            user = await session.get(User, req.user_id) if req is not None else None
+        if req is None or template is None or user is None:
+            return RedirectResponse(
+                _with_param(f"/free-accounts/{req_id}", "error", "request, template or user not found"),
+                status_code=303)
+        await _notify_user(user.id, ready_svc.text_for(user.language, template))
+        msg = f"Sent '{template.title}' to FA-{req_id} user"
         if back:
             return RedirectResponse(_with_param(back, "msg", msg), status_code=303)
         return RedirectResponse(
@@ -1382,6 +1442,98 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             session.add(Announcement(title=title.strip(), body=body.strip(), created_by=tid))
             await session.commit()
         return RedirectResponse("/announcements", status_code=303)
+
+    # ---------------------------------------------------------------- ready messages
+    @app.get("/ready-messages", response_class=HTMLResponse)
+    async def ready_messages_page(request: Request):
+        """Ready-made messages the admin sends users in one tap (owner
+        order 1 Dec 2026 — many login-step texts, Free Items first)."""
+        await admin_tid(request)
+        async with session_factory() as session:
+            rows = await ready_svc.list_all(session)
+        groups: dict[str, list] = {}
+        for m in rows:
+            groups.setdefault(m.category, []).append(m)
+        return render(request, "ready_messages.html", title="Ready Messages",
+                      groups=[{"category": c, "messages": ms} for c, ms in groups.items()])
+
+    @app.post("/ready-messages/add")
+    async def ready_message_add(
+        request: Request, key: str = Form(...), category: str = Form("General"),
+        title: str = Form(...), text_en: str = Form(...), text_bn: str = Form(""),
+    ):
+        await require_perm(request, "announcements.manage")
+        try:
+            async with session_factory() as session:
+                await ready_svc.create_message(session, key, category, title, text_en, text_bn)
+        except Exception as exc:
+            return RedirectResponse(_with_param("/ready-messages", "error", str(exc)), status_code=303)
+        return RedirectResponse(_with_param("/ready-messages", "msg", "Ready message added"), status_code=303)
+
+    @app.get("/ready-messages/{msg_id}/edit", response_class=HTMLResponse)
+    async def ready_message_edit_page(request: Request, msg_id: int):
+        await admin_tid(request)
+        async with session_factory() as session:
+            row = await ready_svc.get_message(session, msg_id)
+        if row is None:
+            raise HTTPException(404, "not found")
+        return render(request, "ready_message_form.html", title="Edit Ready Message", row=row)
+
+    @app.post("/ready-messages/{msg_id}/edit")
+    async def ready_message_edit(
+        request: Request, msg_id: int, category: str = Form("General"),
+        title: str = Form(...), text_en: str = Form(...), text_bn: str = Form(""),
+    ):
+        await require_perm(request, "announcements.manage")
+        async with session_factory() as session:
+            row = await ready_svc.update_message(
+                session, msg_id, category=category.strip() or "General",
+                title=title.strip(), text_en=text_en.strip(), text_bn=text_bn.strip(),
+            )
+        if row is None:
+            raise HTTPException(404, "not found")
+        return RedirectResponse(_with_param("/ready-messages", "msg", "Ready message saved"), status_code=303)
+
+    @app.post("/ready-messages/{msg_id}/toggle")
+    async def ready_message_toggle(request: Request, msg_id: int):
+        await require_perm(request, "announcements.manage")
+        async with session_factory() as session:
+            row = await ready_svc.get_message(session, msg_id)
+            if row is not None:
+                await ready_svc.set_active(session, msg_id, not row.is_active)
+        return RedirectResponse("/ready-messages", status_code=303)
+
+    @app.post("/ready-messages/{msg_id}/delete")
+    async def ready_message_delete(request: Request, msg_id: int):
+        await require_perm(request, "announcements.manage")
+        async with session_factory() as session:
+            await ready_svc.delete_message(session, msg_id)
+        return RedirectResponse("/ready-messages", status_code=303)
+
+    @app.post("/ready-messages/{msg_id}/send")
+    async def ready_message_send(request: Request, msg_id: int, telegram_id: str = Form(...)):
+        """Send one ready message to any user by Telegram ID, in their
+        language (falls back to English for users who never /start-ed)."""
+        await require_perm(request, "announcements.manage")
+        try:
+            target = int(telegram_id.strip())
+        except ValueError:
+            return RedirectResponse(_with_param("/ready-messages", "error", "Enter a numeric Telegram ID."), status_code=303)
+        async with session_factory() as session:
+            row = await ready_svc.get_message(session, msg_id)
+            user = await users_svc.get_user_by_telegram(session, target)
+        if row is None:
+            raise HTTPException(404, "not found")
+        if bot is None:
+            return RedirectResponse(_with_param("/ready-messages", "error", "Bot is not connected."), status_code=303)
+        try:
+            if user is not None:
+                await _notify_user(user.id, ready_svc.text_for(user.language, row))
+            else:
+                await bot.send_message(target, row.text_en)
+        except Exception:
+            return RedirectResponse(_with_param("/ready-messages", "error", "Could not send — the user may not have started the bot."), status_code=303)
+        return RedirectResponse(_with_param("/ready-messages", "msg", f"Sent '{row.title}' to {target}"), status_code=303)
 
     @app.get("/support", response_class=HTMLResponse)
     async def support_page(request: Request):

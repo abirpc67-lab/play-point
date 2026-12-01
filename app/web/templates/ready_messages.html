@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block content %}
+{% if msg %}
+<p class="success-banner">✅ {{ msg }}</p>
+{% endif %}
+{% if error %}
+<p class="error-banner">❌ {{ error }}</p>
+{% endif %}
+<p class="muted">Ready-made messages — pick one, copy it or send it to a user in one tap. Texts go out in the user's own language (Bangla / English).</p>
+{% for group in groups %}
+<h2>{{ group.category }}</h2>
+<div class="cards">
+  {% for m in group.messages %}
+  <div class="card" style="grid-column: 1 / -1;">
+    <div class="card-body">
+      <div class="card-label">{{ m.title }}{% if not m.is_active %} · ⏸️ Off{% endif %}</div>
+      <div style="white-space: pre-wrap; font-size: 14px; margin: 8px 0;">{{ m.text_en }}</div>
+      <details>
+        <summary class="muted">বাংলা দেখো / Show Bangla</summary>
+        <div style="white-space: pre-wrap; font-size: 14px; margin: 8px 0;">{{ m.text_bn }}</div>
+      </details>
+      <div class="row-actions" style="margin-top: 8px;">
+        <button type="button" class="copy-btn" data-copy="{{ m.text_en }}" title="Copy English">📋 Copy EN</button>
+        <button type="button" class="copy-btn" data-copy="{{ m.text_bn }}" title="Copy Bangla">📋 Copy BN</button>
+        <a class="btn" href="/ready-messages/{{ m.id }}/edit">✏️ Edit</a>
+        <form method="post" action="/ready-messages/{{ m.id }}/toggle" style="display:inline"><button type="submit">{{ "⏸️ Turn off" if m.is_active else "▶️ Turn on" }}</button></form>
+        <form method="post" action="/ready-messages/{{ m.id }}/delete" style="display:inline" onsubmit="return confirm('Delete this message?')"><button type="submit" class="btn-reject">🗑️ Delete</button></form>
+      </div>
+      <form method="post" action="/ready-messages/{{ m.id }}/send" class="form" style="margin-top: 10px;">
+        <label>Send to user — Telegram ID
+          <input type="text" name="telegram_id" placeholder="যেমন: 8566578964" inputmode="numeric">
+        </label>
+        <button type="submit">📩 Send this message</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">No ready messages yet.</p>
+{% endfor %}
+<h2>Add new · নতুন যোগ করুন</h2>
+<form method="post" action="/ready-messages/add" class="form">
+  <label>Key (a-z, no spaces — যেমন: fa_ask_email)<input type="text" name="key" placeholder="my_message_key"></label>
+  <label>Category<input type="text" name="category" placeholder="🎁 Free Items" value="💬 General"></label>
+  <label>Title<input type="text" name="title" placeholder="Ask for login code"></label>
+  <label>English text<textarea name="text_en" rows="4" placeholder="Type the English message…"></textarea></label>
+  <label>Bangla text<textarea name="text_bn" rows="4" placeholder="বাংলা message-টা লেখো…"></textarea></label>
+  <button type="submit">➕ Add message</button>
+</form>
+{% endblock %}

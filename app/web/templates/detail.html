@@ -60,6 +60,26 @@
   <button type="submit">✅ Logout করেছি</button>
 </form>
 {% endif %}
+<h2>❌ Password ভুল — ভুল হলে এটা চাপো</h2>
+{% if free_account.password_incorrect %}
+<p>⚠️ এই password-টা ভুল ({{ free_account.password_attempts }} বার)। User-কে নতুন password পাঠাতে বলা হয়েছে।</p>
+{% else %}
+<p class="muted">Login করতে গিয়ে password ভুল হলে এটা চাপো — bot user-কে auto reply দিবে: Forgot password দিয়ে reset করে NEW password পাঠাতে। একবার ভুল হলে user-এর কোনো ক্ষতি হয় না।</p>
+{% endif %}
+<form method="post" action="/free-accounts/{{ free_account.req_id }}/password-incorrect" class="form">
+  <button type="submit">❌ Password ভুল — নতুন password চাও</button>
+</form>
+<h2>📩 Ready message পাঠাও</h2>
+<form method="post" action="/free-accounts/{{ free_account.req_id }}/send-message" class="form">
+  <label>কোন message পাঠাবে?
+    <select name="template_id">
+      {% for m in free_account.ready_messages %}
+      <option value="{{ m.id }}">{{ m.category }} — {{ m.title }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit">📩 Send to this user</button>
+</form>
 {% endif %}
 {% if reply_form %}
 <h2>Reply · উত্তর দিন</h2>

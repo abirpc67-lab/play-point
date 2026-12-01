@@ -631,6 +631,93 @@ async def test_free_uk_country_offers_buy_for_50_bdt(session, session_factory, f
     assert f"buy:pkg:{buy_uk.id}" in callbacks
 
 
+async def test_free_new_password_flow(session, session_factory, fake_state):
+    """Owner order 1 Dec 2026: after the admin marks the password
+    incorrect, the user taps 'Send new password', types the NEW one —
+    it replaces the old password and the admins are told to retry."""
+    from app.bot.handlers import free_items as free_h  # noqa: PLC0415
+    from app.bot.handlers.free_items import FreeAccountStates  # noqa: PLC0415
+    from app.services import free_accounts as free_acct_svc  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    from tests.conftest import make_sell_product  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 771, "pwuser", "PwUser")
+    product = await make_sell_product(session, kind="play_credit")
+    await session.commit()
+    async with session_factory() as s:
+        req = await free_acct_svc.create_request(s, user, product.id, "a@gmail.com", "oldpw")
+        await free_acct_svc.mark_password_incorrect(s, req.id, 8502501681)
+    cb = FakeCallback(f"free:pp:new_password:{req.id}", user_id=771)
+    await free_h.cb_free_pp_new_password(
+        cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    assert fake_state.state == FreeAccountStates.new_password
+    assert "NEW password" in cb.message.edited[0][0]
+    msg = FakeMessage("brandnewpw99", user_id=771)
+    await fake_state.update_data(new_password_req_id=req.id)
+    await free_h.msg_free_pp_new_password(
+        msg, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    assert "New password saved" in msg.sent[0][0]
+    async with session_factory() as s:
+        fresh = await free_acct_svc.get_request(s, req.id)
+        assert fresh.password == "brandnewpw99"
+        assert fresh.password_incorrect is False
+
+
+async def test_missing_groups_and_leave_guard(session, session_factory, monkeypatch, fake_state):
+    """Owner order 1 Dec 2026 (MUST): a user who leaves ANY group loses
+    bot access until they re-join; membership is checked live."""
+    from app.bot.handlers import join as join_h  # noqa: PLC0415
+    from app.bot.middlewares import UserMiddleware  # noqa: PLC0415
+    from app.config import get_settings  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    from types import SimpleNamespace  # noqa: PLC0415
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    get_settings.cache_clear()
+    try:
+        bot = FakeBot({-5167898134: "member", -5362892194: "member"})
+        assert await join_h.missing_groups(bot, 680) == []
+        bot_left = FakeBot({-5167898134: "left", -5362892194: "member"})
+        assert await join_h.missing_groups(bot_left, 680) == ["Payment Proof"]
+        bot_err = FakeBot({-5167898134: Exception("boom"), -5362892194: "member"})
+        assert await join_h.missing_groups(bot_err, 680) is None
+
+        # Leave-guard: a verified user who left a group is blocked and
+        # their verified flag is revoked; a member passes through.
+        async def _ok(event, data):
+            return "passed"
+
+        class FakePrivateMessage(FakeMessage):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.chat = SimpleNamespace(type="private")
+
+        user, _ = await users_svc.get_or_create_user(session, 681, "leaver", "Leaver")
+        user.join_verified = True
+        await session.commit()
+        mw = UserMiddleware(session_factory)
+        msg = FakePrivateMessage("/start", user_id=681)
+        result = await mw(_ok, msg, {"bot": bot_left})
+        # Blocked (handler never ran) and the verified flag is revoked.
+        # (The reply itself is best-effort; the join screen text +
+        # keyboard are covered by the join-screen tests.)
+        assert result is None
+        async with session_factory() as s:
+            fresh = await users_svc.get_user_by_telegram(s, 681)
+            assert fresh.join_verified is False
+
+        user2, _ = await users_svc.get_or_create_user(session, 682, "stayer", "Stayer")
+        user2.join_verified = True
+        await session.commit()
+        msg2 = FakePrivateMessage("/start", user_id=682)
+        assert await mw(_ok, msg2, {"bot": bot}) == "passed"
+        # No bot in data (e.g. tests / webhooks without one) — skip check.
+        msg3 = FakePrivateMessage("/start", user_id=682)
+        assert await mw(_ok, msg3, {}) == "passed"
+    finally:
+        get_settings.cache_clear()
+
+
 async def test_free_avira_legacy_claim_button_shows_link_card(fake_state):
     from app.bot.handlers import free_items as free_h  # noqa: PLC0415
     cb = FakeCallback("free:avira:claim", user_id=643)

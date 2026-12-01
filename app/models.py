@@ -458,6 +458,12 @@ class FreeAccountRequest(Base, TimestampMixin):
     code_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     logged_out: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     logged_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Wrong-password flow (owner order 1 Dec 2026): one wrong password
+    # costs nothing — the admin marks it, the bot auto-replies asking
+    # the user to reset (Forgot password) and send the NEW password.
+    password_incorrect: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    password_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    password_incorrect_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped["User"] = relationship("User")
     product: Mapped["Product"] = relationship("Product")
@@ -637,3 +643,22 @@ class SystemSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
+
+
+class ReadyMessage(Base, TimestampMixin):
+    """Ready-made messages the admin sends users from the dashboard
+    (owner order 1 Dec 2026 — 'ready message dashboard-e rakho onk
+    golo': login steps, wrong password, code asks...). Bilingual text;
+    ``key`` is the stable slug the seeder uses so re-seeding never
+    duplicates a message the admin edited."""
+
+    __tablename__ = "ready_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    category: Mapped[str] = mapped_column(String(64), default="General", nullable=False)
+    title: Mapped[str] = mapped_column(String(128), nullable=False)
+    text_en: Mapped[str] = mapped_column(Text, nullable=False)
+    text_bn: Mapped[str] = mapped_column(Text, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
