@@ -920,8 +920,13 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
     @app.post("/pricing/add")
     async def pricing_add(
         request: Request, product_id: str = Form(...), buy_price: str = Form(""),
-        sell_rate: str = Form(""), min_qty: str = Form("1"), max_qty: str = Form("1000"),
+        sell_rate: str = Form(""), min_qty: str = Form(""), max_qty: str = Form(""),
     ):
+        # NOTE: min/max default to "" (keep current), NOT "1"/"1000".
+        # A form submission that omits those fields must not silently
+        # reset them — that is how the six Play Points Account rows got
+        # Max qty 1000 instead of 10 on 1 Dec (browser left them blank,
+        # FastAPI filled the old "1000" default).
         await require_perm(request, "pricing.manage")
         try:
             pid = int(product_id.strip())

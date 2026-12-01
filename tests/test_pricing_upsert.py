@@ -69,6 +69,34 @@ async def test_upsert_rejects_bad_min_max(session):
         await products_svc.set_price(session, product.id, min_qty="10", max_qty="5")
 
 
+async def test_web_pricing_add_omitted_min_max_keeps_current(tmp_path):
+    """Regression (1 Dec): a submission that OMITS min/max fields entirely
+    must keep the current values — the old Form("1000") default silently
+    reset Max qty 10 -> 1000 on the six Play Points Account rows."""
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        async with factory() as s:
+            product = await make_sell_product(s, sell_rate="60.00")
+            await products_svc.set_price(s, product.id, min_qty="2", max_qty="10")
+            await s.commit()
+            pid = product.id
+        # Only product_id + buy_price sent; min/max fields omitted entirely.
+        resp = client.post("/pricing/add", data={
+            "product_id": str(pid), "buy_price": "55",
+        }, follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        async with factory() as s:
+            rows = await _price_rows(s, pid)
+            assert len(rows) == 1
+            assert str(rows[0].buy_price) == "55.0000"
+            assert str(rows[0].sell_rate) == "60.0000"
+            assert str(rows[0].min_qty) == "2.0000"
+            assert str(rows[0].max_qty) == "10.0000"
+    finally:
+        await eng.dispose()
+
+
 async def test_web_pricing_add_updates_in_place(tmp_path):
     """Pricing form: buy price first, sell rate second — one row, both kept."""
     fake = _FakeBot()
