@@ -12,7 +12,7 @@ from aiogram.enums import ParseMode
 from aiogram.types import ErrorEvent
 
 from app.bot.handlers import register_all
-from app.bot.middlewares import UserMiddleware
+from app.bot.middlewares import MessageLogMiddleware, UserMiddleware
 from app.config import Settings
 
 logger = logging.getLogger("play_point.bot")
@@ -25,6 +25,9 @@ def create_dispatcher(session_factory, settings: Settings) -> Dispatcher:
     middleware = UserMiddleware(session_factory)
     dp.message.outer_middleware(middleware)
     dp.callback_query.outer_middleware(middleware)
+    # Live inbox: log every private DM (registered after UserMiddleware,
+    # so data['db_user'] is already set when it runs).
+    dp.message.outer_middleware(MessageLogMiddleware(session_factory))
     register_all(dp)
 
     @dp.errors()

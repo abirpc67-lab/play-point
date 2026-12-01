@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block content %}
+<p><span class="live-dot"></span> <strong>LIVE</strong> — নতুন message আসলেই এখানে দেখাবে (৫ সেকেন্ডে auto-refresh) · <span id="live-status">Connected</span></p>
+<div class="table-wrap">
+<table id="pp-table">
+  <thead><tr><th>User</th><th>Last message</th><th>Unread</th><th>Time</th><th></th></tr></thead>
+  <tbody id="inbox-body">
+  {% for row in conversations %}
+  <tr>
+    <td data-label="User"><a href="{{ row.url }}">{{ row.user }}</a></td>
+    <td data-label="Last message">{{ row.last }}</td>
+    <td data-label="Unread">{% if row.unread %}{{ row.unread }}{% else %}—{% endif %}</td>
+    <td data-label="Time">{{ row.time }}</td>
+    <td><a class="btn" href="{{ row.url }}">Open</a></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5">No messages yet — user-রা bot-এ message করলেই এখানে live দেখাবে।</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<script>
+(function () {
+  var statusEl = document.getElementById("live-status");
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  async function poll() {
+    try {
+      var res = await fetch("/messages.json", { credentials: "same-origin" });
+      if (!res.ok) throw new Error("http " + res.status);
+      var data = await res.json();
+      var body = document.getElementById("inbox-body");
+      if (!data.conversations.length) {
+        body.innerHTML = '<tr><td colspan="5">No messages yet — user-রা bot-এ message করলেই এখানে live দেখাবে।</td></tr>';
+      } else {
+        body.innerHTML = data.conversations.map(function (c) {
+          return '<tr><td data-label="User"><a href="' + c.url + '">' + esc(c.user) + '</a></td>'
+            + '<td data-label="Last message">' + esc(c.last) + '</td>'
+            + '<td data-label="Unread">' + (c.unread ? c.unread : "—") + '</td>'
+            + '<td data-label="Time">' + esc(c.time) + '</td>'
+            + '<td><a class="btn" href="' + c.url + '">Open</a></td></tr>';
+        }).join("");
+      }
+      statusEl.textContent = "Connected";
+    } catch (e) {
+      statusEl.textContent = "Reconnecting…";
+    }
+  }
+  setInterval(poll, 5000);
+})();
+</script>
+{% endblock %}

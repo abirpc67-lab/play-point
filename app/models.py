@@ -511,6 +511,32 @@ class SupportTicket(Base, TimestampMixin):
     user: Mapped["User"] = relationship("User")
 
 
+class UserMessage(Base, TimestampMixin):
+    """A private DM between a user and the bot, saved for the live
+    website inbox (owner order 1 Dec 2026: user messages must be
+    visible LIVE on the dashboard, full history).
+
+    Only private chats are logged — group messages never land here.
+    ``direction`` is 'in' (user -> bot) or 'out' (bot -> user);
+    v1 records incoming messages only. ``is_read`` flips when an
+    admin opens the conversation, so the inbox can show unread counts.
+    """
+    __tablename__ = "user_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    telegram_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    direction: Mapped[str] = mapped_column(String(8), default="in", nullable=False)
+    text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    user: Mapped["User"] = relationship("User")
+
+    __table_args__ = (
+        Index("ix_user_messages_user_created", "user_id", "created_at"),
+    )
+
+
 class Announcement(Base, TimestampMixin):
     __tablename__ = "announcements"
 

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a class="btn" href="/messages">← All messages</a> &nbsp; <a class="btn" href="/users/{{ user.id }}">👤 User profile</a></p>
+<p><span class="live-dot"></span> <strong>LIVE</strong> — <span id="live-status">Connected</span> · {{ user.first_name or "" }} (@{{ user.username or user.telegram_id }}) · Telegram ID {{ user.telegram_id }}</p>
+<div class="chat-wrap" id="chat-wrap">
+  {% for m in messages %}
+  <div class="chat-msg chat-{{ m.direction }}" data-id="{{ m.id }}">
+    <div class="chat-text">{{ m.text }}</div>
+    <div class="chat-time">{{ m.time }}</div>
+  </div>
+  {% else %}
+  <p id="chat-empty">No messages yet.</p>
+  {% endfor %}
+</div>
+<script>
+(function () {
+  var wrap = document.getElementById("chat-wrap");
+  var statusEl = document.getElementById("live-status");
+  var lastId = {{ last_id }};
+  var userId = {{ user.id }};
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function scrollBottom() { wrap.scrollTop = wrap.scrollHeight; }
+  scrollBottom();
+  async function poll() {
+    try {
+      var res = await fetch("/messages/" + userId + ".json?after=" + lastId, { credentials: "same-origin" });
+      if (!res.ok) throw new Error("http " + res.status);
+      var data = await res.json();
+      var empty = document.getElementById("chat-empty");
+      if (empty) empty.remove();
+      data.messages.forEach(function (m) {
+        var div = document.createElement("div");
+        div.className = "chat-msg chat-" + m.direction;
+        div.setAttribute("data-id", m.id);
+        div.innerHTML = '<div class="chat-text">' + esc(m.text) + '</div>'
+          + '<div class="chat-time">' + esc(m.time) + '</div>';
+        wrap.appendChild(div);
+        lastId = m.id;
+      });
+      if (data.messages.length) scrollBottom();
+      statusEl.textContent = "Connected";
+    } catch (e) {
+      statusEl.textContent = "Reconnecting…";
+    }
+  }
+  setInterval(poll, 3000);
+})();
+</script>
+{% endblock %}

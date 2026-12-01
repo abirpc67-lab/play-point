@@ -49,6 +49,7 @@ from app.models import (
 from app.security import AlreadyProcessedError, ValidationError
 from app.services import admin as admin_svc
 from app.services import group_posts as group_posts_svc
+from app.services import messages as messages_svc
 from app.services import orders as orders_svc
 from app.services import payments as payments_svc
 from app.services import products as products_svc
@@ -65,6 +66,7 @@ logger = logging.getLogger(__name__)
 MODULES = [
     ("Overview", "/", "🏠"),
     ("Users", "/users", "👥"),
+    ("Messages", "/messages", "💬"),
     ("Orders", "/orders", "📋"),
     ("Buy Orders", "/orders/buy", "🛒"),
     ("Sell Orders", "/orders/sell", "💸"),
@@ -434,6 +436,80 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         except (ValueError, AlreadyProcessedError) as exc:
             return await user_detail(request, user_id, error=str(exc))
         return RedirectResponse(f"/users/{user_id}", status_code=303)
+
+    # ---------------------------------------------------------------- live inbox
+    def _conversation_row(conv: dict) -> dict:
+        last = conv["last_text"] or ""
+        if len(last) > 80:
+            last = last[:77] + "…"
+        name = (conv["first_name"] or "").strip()
+        handle = f"@{conv['username']}" if conv["username"] else str(conv["telegram_id"])
+        return {
+            "user": f"{handle} {name}".strip(),
+            "last": last,
+            "unread": conv["unread"],
+            "time": _fmt(conv["last_created_at"]),
+            "url": f"/messages/{conv['user_id']}",
+            "view": "Open",
+        }
+
+    @app.get("/messages", response_class=HTMLResponse)
+    async def messages_inbox(request: Request):
+        """Live inbox: one row per user who messaged the bot. The page
+        polls /messages.json every 5s, so new DMs appear live."""
+        await admin_tid(request)
+        async with session_factory() as session:
+            convs = await messages_svc.list_conversations(session)
+        return render(request, "messages.html", title="Messages · Live Inbox",
+                      conversations=[_conversation_row(c) for c in convs])
+
+    @app.get("/messages.json")
+    async def messages_inbox_json(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            convs = await messages_svc.list_conversations(session)
+        return {"conversations": [_conversation_row(c) for c in convs]}
+
+    # NOTE: the .json route must be registered BEFORE /messages/{user_id} —
+    # FastAPI returns 422 on the int route ("1.json" is not an int) instead
+    # of falling through to the next route.
+    @app.get("/messages/{user_id}.json")
+    async def messages_detail_json(request: Request, user_id: int, after: int = 0):
+        await admin_tid(request)
+        async with session_factory() as session:
+            user = await session.get(User, user_id)
+            if user is None:
+                raise HTTPException(404, "user not found")
+            msgs = await messages_svc.list_new_messages(session, user_id, after)
+            # The admin is watching this chat live — new arrivals count as read.
+            if msgs:
+                await messages_svc.mark_read(session, user_id)
+        return {"messages": [{
+            "id": m.id, "direction": m.direction, "text": m.text,
+            "time": _fmt(m.created_at),
+        } for m in msgs]}
+
+    @app.get("/messages/{user_id}", response_class=HTMLResponse)
+    async def messages_detail(request: Request, user_id: int):
+        """Full chat history with one user. Opening it marks their
+        messages read. The page polls for new messages every 3s."""
+        await admin_tid(request)
+        async with session_factory() as session:
+            user = await session.get(User, user_id)
+            if user is None:
+                raise HTTPException(404, "user not found")
+            msgs = await messages_svc.list_user_messages(session, user_id)
+            await messages_svc.mark_read(session, user_id)
+        return render(
+            request, "messages_detail.html",
+            title=f"Chat · @{user.username or user.telegram_id}",
+            user=user,
+            messages=[{
+                "id": m.id, "direction": m.direction, "text": m.text,
+                "time": _fmt(m.created_at),
+            } for m in msgs],
+            last_id=msgs[-1].id if msgs else 0,
+        )
 
     # ---------------------------------------------------------------- orders
     async def _resolve_order(session, identifier):
