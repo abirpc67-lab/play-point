@@ -7,7 +7,7 @@ from aiogram import F, Router
 from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.bot.handlers.common import answer_or_edit, notify_admins, notify_admins_with_photo
 from app.bot.keyboards import (
@@ -21,6 +21,7 @@ from app.i18n import t
 from app.models import DepositRequest, PaymentMethod
 from app.security import ValidationError, validate_reference
 from app.services import payments as payments_svc
+from app.services import payout_accounts as payout_svc
 from app.services import proofs as proofs_svc
 from app.services import wallet as wallet_svc
 from app.services.users import InsufficientFundsError
@@ -40,6 +41,12 @@ class WithdrawStates(StatesGroup):
     method = State()
     amount = State()
     account = State()
+    confirm_saved = State()
+
+
+class WalletSetupStates(StatesGroup):
+    """One-time wallet setup: save the payout number per method."""
+    number = State()
 
 
 @router.callback_query(F.data == "menu:wallet")
@@ -55,6 +62,76 @@ async def cb_wallet(callback: CallbackQuery, db_user, lang: str, session_factory
         debits=money_str(summary["total_debits"]),
     )
     await answer_or_edit(callback, text, wallet_keyboard(lang))
+
+
+@router.callback_query(F.data == "wallet:setup")
+async def cb_wallet_setup(callback: CallbackQuery, lang: str, session_factory, state: FSMContext):
+    """One-time wallet setup (owner order 1 Dec 2026): the user saves
+    their payout number once per method; withdrawals then use it."""
+    await state.clear()
+    async with session_factory() as session:
+        methods = await payments_svc.list_payment_methods(session)
+    if not methods:
+        await state.clear()
+        await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
+        return
+    await answer_or_edit(
+        callback,
+        "💳 " + t("wallet_setup_intro", lang)
+        + "\n\n" + t("wallet_setup_pick_method", lang),
+        payment_method_keyboard(lang, methods, "wsetup"),
+    )
+
+
+@router.callback_query(F.data.startswith("wsetup:m:"))
+async def cb_wallet_setup_method(
+    callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext,
+):
+    method_id = int(callback.data.split(":")[2])
+    await state.update_data(method_id=method_id)
+    await state.set_state(WalletSetupStates.number)
+    async with session_factory() as session:
+        method = await session.get(PaymentMethod, method_id)
+        saved = await payout_svc.get_account(session, db_user.id, method_id)
+    if saved is not None:
+        await answer_or_edit(
+            callback,
+            t("wallet_setup_current", lang,
+              method=method.name if method else "-", account=saved.account_number),
+            back_home_keyboard(lang),
+        )
+        return
+    await answer_or_edit(
+        callback,
+        t("wallet_setup_enter_number", lang, method=method.name if method else "-")
+        + "\n\n" + t("withdraw_number_warning", lang),
+        back_home_keyboard(lang),
+    )
+
+
+@router.message(WalletSetupStates.number)
+async def msg_wallet_setup_number(
+    message: Message, db_user, lang: str, session_factory, state: FSMContext,
+):
+    data = await state.get_data()
+    account = (message.text or "").strip()
+    try:
+        async with session_factory() as session:
+            saved = await payout_svc.set_account(
+                session, db_user.id, int(data["method_id"]), account,
+            )
+            method = await session.get(PaymentMethod, saved.payment_method_id)
+    except ValidationError:
+        await message.answer(
+            "❌ " + ("Invalid account number." if lang == "en" else "ভুল অ্যাকাউন্ট নম্বর।")
+        )
+        return
+    await state.clear()
+    await message.answer(
+        t("wallet_setup_saved", lang,
+          method=method.name if method else "-", account=saved.account_number),
+        reply_markup=home_keyboard(lang),
+    )
 
 
 @router.callback_query(F.data == "wallet:deposit")
@@ -217,8 +294,37 @@ async def cb_withdraw_method(
     )
 
 
+async def _create_withdrawal(session_factory, db_user, method_id, amount, account):
+    """Create the withdrawal request; returns (withdrawal, method).
+    Raises InsufficientFundsError / ValidationError like the service."""
+    async with session_factory() as session:
+        withdrawal = await payments_svc.create_withdrawal_request(
+            session, db_user, method_id, amount=amount, account_number=account,
+        )
+        method = await session.get(PaymentMethod, withdrawal.payment_method_id)
+    return withdrawal, method
+
+
+async def _announce_withdrawal(bot, db_user, withdrawal, method, account):
+    """Admin DM for a new withdrawal — user, amount, method and the FULL
+    account number (they need it to send the money), with Approve/Reject."""
+    name = db_user.first_name or db_user.username or "-"
+    admin_text = (
+        "⬆️ New withdrawal request!\n"
+        f"👤 User: {name} (@{db_user.username or '-'})\n"
+        f"💰 Amount: {money_str(withdrawal.amount)} BDT\n"
+        f"💳 Method: {method.name if method else '-'}\n"
+        f"🔢 Account: {account}\n"
+        "📌 Status: Pending"
+    )
+    await notify_admins(
+        bot, admin_text,
+        reply_markup=admin_request_keyboard("wd", withdrawal.id),
+    )
+
+
 @router.message(WithdrawStates.amount)
-async def withdraw_amount(message: Message, lang: str, state: FSMContext):
+async def withdraw_amount(message: Message, db_user, lang: str, session_factory, state: FSMContext):
     amount = is_valid_amount(message.text or "")
     if amount is None:
         await message.answer(t("invalid_amount", lang))
@@ -227,6 +333,27 @@ async def withdraw_amount(message: Message, lang: str, state: FSMContext):
         await message.answer(t("withdraw_minimum", lang))
         return
     await state.update_data(amount=str(amount))
+    data = await state.get_data()
+    # Saved number? Use it — the user set it up once in the Wallet menu
+    # and does not type it again (owner order 1 Dec 2026).
+    async with session_factory() as session:
+        saved = await payout_svc.get_account(session, db_user.id, int(data["method_id"]))
+        method = await session.get(PaymentMethod, int(data["method_id"]))
+    if saved is not None:
+        await state.set_state(WithdrawStates.confirm_saved)
+        await message.answer(
+            t("withdraw_saved_number", lang,
+              method=method.name if method else "-", account=saved.account_number),
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(
+                    text=t("withdraw_confirm_number", lang),
+                    callback_data="wd:confirm_saved"),
+                InlineKeyboardButton(
+                    text=t("withdraw_change_number", lang),
+                    callback_data="wd:change_number"),
+            ]]),
+        )
+        return
     await state.set_state(WithdrawStates.account)
     await message.answer(
         "🔢 " + ("Send the account number to receive the money:"
@@ -247,12 +374,9 @@ async def withdraw_account(
         )
         return
     try:
-        async with session_factory() as session:
-            withdrawal = await payments_svc.create_withdrawal_request(
-                session, db_user, int(data["method_id"]),
-                amount=data["amount"], account_number=account,
-            )
-            method = await session.get(PaymentMethod, withdrawal.payment_method_id)
+        withdrawal, method = await _create_withdrawal(
+            session_factory, db_user, int(data["method_id"]), data["amount"], account,
+        )
     except InsufficientFundsError:
         await state.clear()
         async with session_factory() as session:
@@ -268,23 +392,78 @@ async def withdraw_account(
         return
     await state.clear()
     await message.answer(
-        t("withdraw_created", lang, amount=money_str(withdrawal.amount), account=account),
+        t("withdraw_created", lang, amount=money_str(withdrawal.amount), account=account)
+        + "\n\n" + t("withdraw_number_saved", lang),
         reply_markup=home_keyboard(lang),
     )
-    # The admin gets a DM for every new withdrawal — user, amount, method
-    # and the FULL account number (they need it to send the money), with
-    # Approve/Reject right in the DM. (Deposits and orders already did
-    # this; withdrawals did not — owner order 1 Dec 2026.)
-    name = db_user.first_name or db_user.username or "-"
-    admin_text = (
-        "⬆️ New withdrawal request!\n"
-        f"👤 User: {name} (@{db_user.username or '-'})\n"
-        f"💰 Amount: {money_str(withdrawal.amount)} BDT\n"
-        f"💳 Method: {method.name if method else '-'}\n"
-        f"🔢 Account: {account}\n"
-        "📌 Status: Pending"
+    # Save the number for next time (one-time wallet setup) — must never
+    # break the withdrawal, so failures are swallowed.
+    try:
+        async with session_factory() as session:
+            await payout_svc.set_account(
+                session, db_user.id, int(data["method_id"]), account,
+            )
+    except Exception:
+        pass
+    await _announce_withdrawal(message.bot, db_user, withdrawal, method, account)
+
+
+@router.callback_query(F.data == "wd:confirm_saved", StateFilter(WithdrawStates.confirm_saved))
+async def cb_withdraw_confirm_saved(
+    callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext,
+):
+    data = await state.get_data()
+    try:
+        async with session_factory() as session:
+            saved = await payout_svc.get_account(session, db_user.id, int(data["method_id"]))
+        if saved is None:
+            # Saved number vanished — fall back to typing it.
+            await state.set_state(WithdrawStates.account)
+            await answer_or_edit(
+                callback,
+                "🔢 " + ("Send the account number to receive the money:"
+                          if lang == "en" else "টাকা পাওয়ার অ্যাকাউন্ট নম্বরটি পাঠান:")
+                + "\n\n" + t("withdraw_number_warning", lang),
+                back_home_keyboard(lang),
+            )
+            return
+        withdrawal, method = await _create_withdrawal(
+            session_factory, db_user, int(data["method_id"]),
+            data["amount"], saved.account_number,
+        )
+    except InsufficientFundsError:
+        await state.clear()
+        async with session_factory() as session:
+            summary = await wallet_svc.wallet_summary(session, db_user.id)
+        await answer_or_edit(
+            callback,
+            t("insufficient_balance", lang, balance=summary["available_str"]),
+            home_keyboard(lang),
+        )
+        return
+    except ValidationError as exc:
+        await state.clear()
+        await answer_or_edit(callback, f"❌ {exc}", home_keyboard(lang))
+        return
+    await state.clear()
+    await answer_or_edit(
+        callback,
+        t("withdraw_created", lang,
+          amount=money_str(withdrawal.amount), account=saved.account_number),
+        home_keyboard(lang),
     )
-    await notify_admins(
-        message.bot, admin_text,
-        reply_markup=admin_request_keyboard("wd", withdrawal.id),
+    await _announce_withdrawal(callback.bot, db_user, withdrawal, method, saved.account_number)
+
+
+@router.callback_query(F.data == "wd:change_number", StateFilter(WithdrawStates.confirm_saved))
+async def cb_withdraw_change_number(
+    callback: CallbackQuery, lang: str, state: FSMContext,
+):
+    await state.set_state(WithdrawStates.account)
+    await answer_or_edit(
+        callback,
+        "🔢 " + ("Send the account number to receive the money:"
+                  if lang == "en" else "টাকা পাওয়ার অ্যাকাউন্ট নম্বরটি পাঠান:")
+        + "\n\n" + t("withdraw_number_warning", lang),
+        back_home_keyboard(lang),
     )

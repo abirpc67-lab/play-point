@@ -58,6 +58,7 @@ from app.services import group_posts as group_posts_svc
 from app.services import messages as messages_svc
 from app.services import orders as orders_svc
 from app.services import payments as payments_svc
+from app.services import payout_accounts as payout_svc
 from app.services import products as products_svc
 from app.services import proofs as proofs_svc
 from app.services import ready_messages as ready_svc
@@ -456,6 +457,15 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             wds = (await session.execute(
                 select(WithdrawalRequest).where(WithdrawalRequest.user_id == user.id)
                 .order_by(WithdrawalRequest.id.desc()).limit(10))).scalars().all()
+            # Saved payout numbers (one-time wallet setup) — the admin
+            # needs them to send withdrawal money.
+            payout_rows = await payout_svc.list_accounts(session, user.id)
+            payout_lines = []
+            for row in payout_rows:
+                m = await session.get(PaymentMethod, row.payment_method_id)
+                payout_lines.append(
+                    f"{m.name if m else '-'}: {row.account_number}"
+                )
         done = sum(1 for o in all_orders if o.status in ("approved", "completed"))
         pending = sum(1 for o in all_orders if o.status in ("pending", "under_review"))
         buy_total = sum((o.total_amount for o in all_orders if o.kind == "buy"), Decimal("0"))
@@ -472,6 +482,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             ("Pending orders", str(pending)),
             ("Buy total", f"{money_str(buy_total)} BDT"),
             ("Sell payout total", f"{money_str(sell_payout)} BDT"),
+            ("Payout numbers", "; ".join(payout_lines) or "—"),
         ]
         telegram_url = (
             f"https://t.me/{user.username}" if user.username

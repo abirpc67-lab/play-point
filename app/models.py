@@ -409,6 +409,32 @@ class WithdrawalRequest(Base, TimestampMixin):
     payment_method: Mapped["PaymentMethod"] = relationship("PaymentMethod")
 
 
+class UserPayoutAccount(Base, TimestampMixin):
+    """One-time wallet setup (owner order 1 Dec 2026).
+
+    The user saves their payout number ONCE per payment method (bKash /
+    Nagad) in the Wallet menu. At withdrawal time the bot uses the saved
+    number — the user does not type it again. One row per (user, method).
+    The admin sees the saved numbers on the user profile (they need them
+    to send the money).
+    """
+
+    __tablename__ = "user_payout_accounts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "payment_method_id", name="uq_payout_user_method"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    payment_method_id: Mapped[int] = mapped_column(
+        ForeignKey("payment_methods.id"), nullable=False
+    )
+    account_number: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    user: Mapped["User"] = relationship("User")
+    payment_method: Mapped["PaymentMethod"] = relationship("PaymentMethod")
+
+
 class FreeAccountRequest(Base, TimestampMixin):
     """Free Play Points account request (owner order 1 Dec 2026).
 

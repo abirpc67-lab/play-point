@@ -249,6 +249,9 @@ def wallet_keyboard(lang: str) -> InlineKeyboardMarkup:
             InlineKeyboardButton(text=t("wallet_withdraw", lang), callback_data="wallet:withdraw"),
         ],
         [
+            InlineKeyboardButton(text=t("wallet_setup", lang), callback_data="wallet:setup"),
+        ],
+        [
             InlineKeyboardButton(text=t("menu_tx_history", lang), callback_data="menu:txhistory"),
             InlineKeyboardButton(text=t("home", lang), callback_data="nav:home"),
         ],

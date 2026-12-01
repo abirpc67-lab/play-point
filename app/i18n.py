@@ -251,6 +251,37 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "⚠️ Double-check the number before sending! If the money goes to a wrong number, it cannot be returned.",
         "bn": "⚠️ নম্বরটা পাঠানোর আগে ভালো করে check করো! ভুল নম্বরে টাকা গেলে আর ফেরত পাওয়া যাবে না।",
     },
+    "withdraw_number_saved": {
+        "en": "💳 This number is now saved — next time you won't have to type it.",
+        "bn": "💳 এই নম্বরটা save হয়ে গেছে — পরেরবার আর লিখতে হবে না।",
+    },
+    "wallet_setup": {"en": "💳 My Payout Number", "bn": "💳 আমার পেমেন্ট নম্বর"},
+    "wallet_setup_intro": {
+        "en": "Save your bKash / Nagad number once — withdrawals will use it automatically, you won't have to type it every time.",
+        "bn": "তোমার bKash / Nagad নম্বর একবার save করে রাখো — withdraw-এর সময় সেটাই use হবে, প্রতিবার লিখতে হবে না।",
+    },
+    "wallet_setup_pick_method": {
+        "en": "Choose the payment method to save a number for:",
+        "bn": "কোন মাধ্যমের নম্বর save করবে, বেছে নাও:",
+    },
+    "wallet_setup_enter_number": {
+        "en": "Send your {method} number:",
+        "bn": "তোমার {method} নম্বরটি পাঠাও:",
+    },
+    "wallet_setup_saved": {
+        "en": "✅ Saved! Withdrawals to {method} will go to {account}.",
+        "bn": "✅ Save হয়েছে! {method}-এ withdraw করলে {account} নম্বরে টাকা যাবে।",
+    },
+    "wallet_setup_current": {
+        "en": "💳 Saved {method} number: {account}\n\nSend a new number to change it, or tap Home to keep it.",
+        "bn": "💳 Save করা {method} নম্বর: {account}\n\nবদলাতে নতুন নম্বর পাঠাও, আর না বদলালে Home-এ ফিরে যাও।",
+    },
+    "withdraw_saved_number": {
+        "en": "📱 The money will go to your saved {method} number:\n🔢 {account}\n\nIs this correct?",
+        "bn": "📱 টাকা যাবে তোমার save করা {method} নম্বরে:\n🔢 {account}\n\nএই নম্বরটা কি ঠিক আছে?",
+    },
+    "withdraw_confirm_number": {"en": "✅ Yes, correct", "bn": "✅ হ্যাঁ, ঠিক আছে"},
+    "withdraw_change_number": {"en": "✏️ Change number", "bn": "✏️ নম্বর বদলাও"},
     "no_orders": {
         "en": "📋 You have no orders yet.",
         "bn": "📋 আপনার এখনো কোনো অর্ডার নেই।",

@@ -1361,24 +1361,39 @@ async def test_all_dashboard_buttons_exist():
     assert any("⭐ Star Sell" in label for label in labels)
 
 
-async def test_withdraw_amount_below_minimum_refused(fake_state):
+async def test_withdraw_amount_below_minimum_refused(session, session_factory, fake_state):
     """Minimum withdrawal 10 BDT (owner order 1 Dec 2026): 5 BDT is refused
     with a friendly message and the user stays in the amount step."""
     from app.bot.handlers import wallet as wallet_h  # noqa: PLC0415
+    from tests.conftest import make_method, make_user  # noqa: PLC0415
 
+    user = await make_user(session, telegram_id=771, username="wduser")
+    method = await make_method(session, "Nagad", "01812345678")
+    fake_state.data = {"method_id": method.id}
     msg = FakeMessage(text="5", user_id=771)
-    await wallet_h.withdraw_amount(msg, lang="en", state=fake_state)
+    await wallet_h.withdraw_amount(
+        msg, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
     assert msg.sent and "Minimum withdrawal is 10 BDT" in msg.sent[0][0]
     assert "amount" not in fake_state.data
 
 
-async def test_withdraw_amount_prompt_shows_number_warning(fake_state):
+async def test_withdraw_amount_prompt_shows_number_warning(
+    session, session_factory, fake_state,
+):
     """Number-check warning (owner order 1 Dec 2026): after a valid amount
-    the account prompt warns that money sent to a wrong number is lost."""
+    the account prompt warns that money sent to a wrong number is lost
+    (no saved number for this user, so the bot asks for one)."""
     from app.bot.handlers import wallet as wallet_h  # noqa: PLC0415
+    from tests.conftest import make_method, make_user  # noqa: PLC0415
 
+    user = await make_user(session, telegram_id=771, username="wduser")
+    method = await make_method(session, "Nagad", "01812345678")
+    fake_state.data = {"method_id": method.id}
     msg = FakeMessage(text="80", user_id=771)
-    await wallet_h.withdraw_amount(msg, lang="en", state=fake_state)
+    await wallet_h.withdraw_amount(
+        msg, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
     assert msg.sent and "Double-check the number" in msg.sent[0][0]
     assert fake_state.data.get("amount") == "80"
 
@@ -1450,3 +1465,118 @@ async def test_withdraw_account_shows_details_and_notifies_admin(
     assert "40" in admin_text
     assert "Nagad" in admin_text
     assert "771" in admin_text or "wduser" in admin_text
+
+
+async def test_wallet_setup_saves_payout_number(session, session_factory, fake_state):
+    """One-time wallet setup (owner order 1 Dec 2026): the user saves
+    their Nagad number once from the Wallet menu; it is stored per method."""
+    from app.bot.handlers import wallet as wallet_h  # noqa: PLC0415
+    from app.services import payout_accounts as payout_svc  # noqa: PLC0415
+    from tests.conftest import make_method, make_user  # noqa: PLC0415
+
+    user = await make_user(session, telegram_id=771, username="wduser")
+    method = await make_method(session, "Nagad", "01812345678")
+    cb = FakeCallback(f"wsetup:m:{method.id}", user_id=771)
+    await wallet_h.cb_wallet_setup_method(
+        cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    assert cb.message.edited
+    assert "01812345678" not in cb.message.edited[0][0]  # nothing saved yet
+    assert "Double-check the number" in cb.message.edited[0][0]
+    assert fake_state.state is wallet_h.WalletSetupStates.number
+    msg = FakeMessage(text="01899999999", user_id=771)
+    await wallet_h.msg_wallet_setup_number(
+        msg, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    assert msg.sent and "Saved!" in msg.sent[0][0]
+    assert "01899999999" in msg.sent[0][0]
+    saved = await payout_svc.get_account(session, user.id, method.id)
+    assert saved is not None and saved.account_number == "01899999999"
+
+
+async def test_wallet_setup_shows_saved_number(session, session_factory, fake_state):
+    """Setup for a method that already has a number shows the saved one
+    and lets the user type a new number to replace it."""
+    from app.bot.handlers import wallet as wallet_h  # noqa: PLC0415
+    from app.services import payout_accounts as payout_svc  # noqa: PLC0415
+    from tests.conftest import make_method, make_user  # noqa: PLC0415
+
+    user = await make_user(session, telegram_id=771, username="wduser")
+    method = await make_method(session, "bKash", "01712345678")
+    await payout_svc.set_account(session, user.id, method.id, "01711111111")
+    cb = FakeCallback(f"wsetup:m:{method.id}", user_id=771)
+    await wallet_h.cb_wallet_setup_method(
+        cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    assert cb.message.edited
+    assert "01711111111" in cb.message.edited[0][0]
+    assert fake_state.state is wallet_h.WalletSetupStates.number
+
+
+async def test_withdraw_uses_saved_number_without_asking(
+    session, session_factory, fake_state,
+):
+    """Saved number (owner order 1 Dec 2026): after the amount, the bot
+    shows the saved number with Confirm / Change — it never asks the user
+    to type the number again. Confirming creates the request + admin DM."""
+    from app.bot.handlers import wallet as wallet_h  # noqa: PLC0415
+    from app.services import payments as payments_svc  # noqa: PLC0415
+    from app.services import payout_accounts as payout_svc  # noqa: PLC0415
+    from app.services import wallet as wallet_svc  # noqa: PLC0415
+    from tests.conftest import make_method, make_user  # noqa: PLC0415
+
+    class FakeBotSend:
+        def __init__(self):
+            self.sent: list = []
+
+        async def send_message(self, chat_id, text, reply_markup=None):
+            self.sent.append((chat_id, text))
+
+    user = await make_user(session, telegram_id=771, username="wduser")
+    method = await make_method(session, "Nagad", "01812345678")
+    dep = await payments_svc.create_deposit_request(
+        session, user, method.id, "100.00", "TXN77777"
+    )
+    await wallet_svc.approve_deposit(session, dep.id, admin_telegram_id=999)
+    await payout_svc.set_account(session, user.id, method.id, "01812345678")
+    fake_state.data = {"method_id": method.id}
+    msg = FakeMessage(text="40", user_id=771)
+    await wallet_h.withdraw_amount(
+        msg, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    assert msg.sent
+    assert "01812345678" in msg.sent[0][0]
+    assert "Is this correct?" in msg.sent[0][0]
+    assert fake_state.state is wallet_h.WithdrawStates.confirm_saved
+    bot = FakeBotSend()
+    cb = FakeCallback("wd:confirm_saved", user_id=771, bot=bot)
+    await wallet_h.cb_withdraw_confirm_saved(
+        cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    assert cb.message.edited
+    assert "01812345678" in cb.message.edited[0][0]
+    assert "Withdrawal request created" in cb.message.edited[0][0]
+    assert bot.sent, "admin was not notified about the withdrawal"
+    assert "01812345678" in bot.sent[0][1]
+
+
+async def test_withdraw_change_number_goes_back_to_typing(
+    session, session_factory, fake_state,
+):
+    """Saved number shown, user taps Change → the bot asks for the number
+    (with the warning) and a later typed number replaces the saved one."""
+    from app.bot.handlers import wallet as wallet_h  # noqa: PLC0415
+    from app.services import payout_accounts as payout_svc  # noqa: PLC0415
+    from tests.conftest import make_method, make_user  # noqa: PLC0415
+
+    user = await make_user(session, telegram_id=771, username="wduser")
+    method = await make_method(session, "Nagad", "01812345678")
+    await payout_svc.set_account(session, user.id, method.id, "01812345678")
+    fake_state.data = {"method_id": method.id, "amount": "40.00"}
+    await fake_state.set_state(wallet_h.WithdrawStates.confirm_saved)
+    cb = FakeCallback("wd:change_number", user_id=771)
+    await wallet_h.cb_withdraw_change_number(cb, lang="en", state=fake_state)
+    assert fake_state.state is wallet_h.WithdrawStates.account
+    assert cb.message.edited
+    assert "Send the account number" in cb.message.edited[0][0]
+    assert "Double-check the number" in cb.message.edited[0][0]

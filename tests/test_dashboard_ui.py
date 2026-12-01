@@ -163,3 +163,24 @@ async def test_withdrawal_detail_shows_full_account_and_user(tmp_path):
         assert 'data-copy="01812345678"' in html  # copy button on the account
     finally:
         await eng.dispose()
+
+
+async def test_user_profile_shows_saved_payout_numbers(tmp_path):
+    """One-time wallet setup (owner order 1 Dec 2026): the admin sees the
+    user's saved payout numbers on the user profile."""
+    from app.services import payout_accounts as payout_svc  # noqa: PLC0415
+    from tests.conftest import make_method  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        async with factory() as s:
+            user = await make_user(s, telegram_id=773, username="payoutuser")
+            method = await make_method(s, "Nagad", "01812345678")
+            await payout_svc.set_account(s, user.id, method.id, "01812345678")
+            user_id = user.id
+        resp = client.get(f"/users/{user_id}", follow_redirects=False)
+        assert resp.status_code == 200
+        assert "Nagad: 01812345678" in resp.text
+    finally:
+        await eng.dispose()
