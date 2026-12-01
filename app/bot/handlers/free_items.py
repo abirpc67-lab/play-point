@@ -9,8 +9,10 @@ browsers (tested 30 Nov 19:05-19:15). The stock system (FreeVpnStock
 table + free_vpn service) stays dormant in the background and can be
 re-enabled if the owner stocks accounts later.
 
-Free Play Points Account (owner order 1 Dec 14:05): the user picks one
-of the 6 Play Credit countries, gives a Google email + password. The
+Free Play Points Account (owner order 1 Dec 14:05, USA-only 1 Dec 14:49):
+the user picks one of the 6 Play Credit countries, gives a Google email
++ password. FREE is USA-only — any other country costs 50 BDT and the
+bot offers the Buy flow for that country instead of a free request.
 bot NEVER logs in anywhere — the owner takes the credentials from the
 admin DM / dashboard, logs in on his own phone, enables Play Points,
 then approves from the dashboard. One free account per user, enforced
@@ -103,7 +105,9 @@ async def cb_free_playpoints(
         await answer_or_edit(callback, t("not_found", lang), back_home_keyboard(lang))
         return
     rows = [[InlineKeyboardButton(
-        text=p.name, callback_data=f"free:pp:country:{p.id}",
+        text=f"{free_acct_svc.country_label(p)} — "
+             f"{'🆓 FREE' if free_acct_svc.is_free_country(p) else '50 BDT'}",
+        callback_data=f"free:pp:country:{p.id}",
     )] for p in countries]
     rows += back_home_keyboard(lang).inline_keyboard
     await state.clear()
@@ -120,8 +124,34 @@ async def cb_free_pp_country(
     product_id = int(callback.data.split(":")[3])
     async with session_factory() as session:
         product = await session.get(Product, product_id)
+        buy_product = None
+        if product is not None and not free_acct_svc.is_free_country(product):
+            buy_product = await free_acct_svc.find_buy_account_product(session, product)
     if product is None or not product.is_active or product.kind != "play_credit":
         await callback.answer(t("not_found", lang), show_alert=True)
+        return
+    if not free_acct_svc.is_free_country(product):
+        # Owner order 1 Dec 2026: FREE is USA-only. Any other country
+        # costs 50 BDT — offer the Buy flow for the same country
+        # (buy:pkg:* is handled by the buy router, incl. the 50 BDT
+        # price, quantity, payment + screenshot). No free request here.
+        label = free_acct_svc.country_label(product)
+        rows = []
+        if buy_product is not None:
+            rows.append([InlineKeyboardButton(
+                text=t("free_pp_buy_button", lang),
+                callback_data=f"buy:pkg:{buy_product.id}",
+            )])
+        else:
+            rows.append([InlineKeyboardButton(
+                text=t("free_pp_buy_button", lang), callback_data="menu:buy",
+            )])
+        rows += back_home_keyboard(lang).inline_keyboard
+        await state.clear()
+        await answer_or_edit(
+            callback, t("free_pp_not_free", lang, country=label),
+            InlineKeyboardMarkup(inline_keyboard=rows),
+        )
         return
     await state.update_data(product_id=product.id, product_name=product.name)
     await state.set_state(FreeAccountStates.email)

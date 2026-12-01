@@ -15,9 +15,42 @@ import re
 
 from sqlalchemy import select
 
-from app.models import FreeAccountRequest
+from app.models import FreeAccountRequest, Product
 from app.security import AlreadyProcessedError, ValidationError
 from app.utils import utcnow
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+# Owner order 1 Dec 2026: the FREE account is USA-only. Any other
+# country costs 50 BDT — the Buy Play Points Account price.
+FREE_COUNTRY = "USA"
+PAID_ACCOUNT_PRICE_BDT = "50"
+
+
+def is_free_country(product) -> bool:
+    """True only for the USA Play Credit product."""
+    return FREE_COUNTRY in (getattr(product, "name", "") or "")
+
+
+def country_label(product) -> str:
+    """Button label without the ' Play Credit' suffix: '🇺🇸 USA'."""
+    return (getattr(product, "name", "") or "").replace(" Play Credit", "")
+
+
+async def find_buy_account_product(session, free_product) -> Product | None:
+    """The Buy 'Play Points Account' product for the same country — the
+    names share the '🇺🇸 USA' prefix (free: '🇺🇸 USA Play Credit',
+    buy: '🇺🇸 USA Play Points Account')."""
+    prefix = country_label(free_product)
+    if not prefix:
+        return None
+    result = await session.execute(
+        select(Product)
+        .where(Product.kind == "buy")
+        .where(Product.name.startswith(prefix))
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 

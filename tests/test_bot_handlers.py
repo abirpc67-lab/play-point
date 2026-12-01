@@ -569,6 +569,68 @@ async def test_free_avira_detail_shows_steps_and_trial_link(fake_state):
     assert not any("কিনুন" in label for label in labels)
 
 
+async def test_free_country_picker_usa_free_others_50_bdt(session, session_factory, fake_state):
+    """Owner order 1 Dec 2026: FREE is USA-only. The picker shows the
+    country (no 'Play Credit' suffix), USA — FREE, others — 50 BDT,
+    and the note below says free is just for USA."""
+    from app.bot.handlers import free_items as free_h  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 670, "freecheck", "FreeCheck")
+    await products_svc.create_product(session, "🇺🇸 USA Play Credit", "play_credit")
+    await products_svc.create_product(session, "🇬🇧 UK Play Credit", "play_credit")
+    await session.commit()
+    cb = FakeCallback("free:playpoints", user_id=670)
+    await free_h.cb_free_playpoints(
+        cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    text = cb.message.edited[0][0]
+    assert "only for USA" in text
+    assert "50 BDT" in text
+    keyboard = cb.message.edited[0][1]
+    labels = [b.text for row in keyboard.inline_keyboard for b in row]
+    assert "🇺🇸 USA — 🆓 FREE" in labels
+    assert "🇬🇧 UK — 50 BDT" in labels
+    assert not any("Play Credit" in label for label in labels)
+
+
+async def test_free_usa_country_goes_to_email(session, session_factory, fake_state):
+    from app.bot.handlers import free_items as free_h  # noqa: PLC0415
+    from app.bot.handlers.free_items import FreeAccountStates  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    usa = await products_svc.create_product(session, "🇺🇸 USA Play Credit", "play_credit")
+    await session.commit()
+    cb = FakeCallback(f"free:pp:country:{usa.id}", user_id=671)
+    await free_h.cb_free_pp_country(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    assert fake_state.state == FreeAccountStates.email
+    assert "email" in cb.message.edited[0][0].lower()
+
+
+async def test_free_uk_country_offers_buy_for_50_bdt(session, session_factory, fake_state):
+    """Non-USA tap: no free request — the user is offered the Buy flow
+    for the same country (buy:pkg:* handled by the buy router)."""
+    from app.bot.handlers import free_items as free_h  # noqa: PLC0415
+    from app.bot.handlers.free_items import FreeAccountStates  # noqa: PLC0415
+    from app.services import products as products_svc  # noqa: PLC0415
+    from tests.conftest import make_buy_product  # noqa: PLC0415
+    uk = await products_svc.create_product(session, "🇬🇧 UK Play Credit", "play_credit")
+    buy_uk = await make_buy_product(session, "🇬🇧 UK Play Points Account", buy_price="50.00")
+    await session.commit()
+    cb = FakeCallback(f"free:pp:country:{uk.id}", user_id=672)
+    await free_h.cb_free_pp_country(
+        cb, lang="en", session_factory=session_factory, state=fake_state,
+    )
+    assert fake_state.state != FreeAccountStates.email
+    text = cb.message.edited[0][0]
+    assert "50 BDT" in text
+    assert "not free" in text
+    keyboard = cb.message.edited[0][1]
+    callbacks = [b.callback_data for row in keyboard.inline_keyboard for b in row]
+    assert f"buy:pkg:{buy_uk.id}" in callbacks
+
+
 async def test_free_avira_legacy_claim_button_shows_link_card(fake_state):
     from app.bot.handlers import free_items as free_h  # noqa: PLC0415
     cb = FakeCallback("free:avira:claim", user_id=643)

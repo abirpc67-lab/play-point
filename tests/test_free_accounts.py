@@ -82,6 +82,24 @@ async def test_approve_blocked_until_logged_out(session_factory):
             await free_acct_svc.mark_logged_out(s, req.id, 8502501681)
 
 
+async def test_free_country_rule_usa_only(session_factory):
+    """Owner order 1 Dec 2026: FREE is USA-only; other countries cost
+    50 BDT via the matching Buy Play Points Account product."""
+    from app.services import products as products_svc  # noqa: PLC0415
+    from tests.conftest import make_buy_product  # noqa: PLC0415
+    async with session_factory() as s:
+        usa = await products_svc.create_product(s, "🇺🇸 USA Play Credit", "play_credit")
+        uk = await products_svc.create_product(s, "🇬🇧 UK Play Credit", "play_credit")
+        assert free_acct_svc.is_free_country(usa) is True
+        assert free_acct_svc.is_free_country(uk) is False
+        assert free_acct_svc.country_label(usa) == "🇺🇸 USA"
+        assert free_acct_svc.country_label(uk) == "🇬🇧 UK"
+        buy_uk = await make_buy_product(s, "🇬🇧 UK Play Points Account", buy_price="50.00")
+        found = await free_acct_svc.find_buy_account_product(s, uk)
+        assert found is not None and found.id == buy_uk.id
+        assert await free_acct_svc.find_buy_account_product(s, usa) is None
+
+
 async def test_code_request_submit_flow(session_factory):
     """Admin requests WHATEVER code Google wants; the user sends it."""
     user, product = await _seed(session_factory)
