@@ -11,7 +11,7 @@ import csv
 import io
 import logging
 import shutil
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote_plus
@@ -92,6 +92,8 @@ MODULES = [
     ("Announcements", "/announcements", "📢"),
     ("Support", "/support", "🎫"),
     ("Reports & Analytics", "/reports", "📊"),
+    ("Top Customers", "/top-customers", "🏆"),
+    ("Activity Log", "/activity", "📜"),
     ("Admin Roles", "/roles", "🔑"),
     ("Notification Settings", "/notifications", "🔔"),
     ("System Settings", "/system", "⚙️"),
@@ -106,6 +108,34 @@ def _fmt(value) -> str:
     if hasattr(value, "strftime"):
         return value.strftime("%Y-%m-%d %H:%M")
     return str(value)
+
+
+def _as_aware(value):
+    """SQLite returns naive datetimes even for timezone=True columns —
+    attach UTC so comparisons with utcnow() never raise TypeError."""
+    if value is None:
+        return None
+    return value if getattr(value, "tzinfo", None) else value.replace(tzinfo=timezone.utc)
+
+
+def _waiting_str(value) -> str:
+    """How long something has been waiting: '5m', '3h 20m', '2d 5h'.
+    Smart-dashboard batch 1 (owner order 1 Dec 2026): every pending item
+    shows its waiting time so the oldest gets handled first."""
+    if value is None:
+        return "—"
+    now = utcnow()
+    dt = _as_aware(value)
+    secs = max(0, int((now - dt).total_seconds()))
+    if secs < 3600:
+        return f"{secs // 60}m"
+    if secs < 86400:
+        return f"{secs // 3600}h {secs % 3600 // 60}m"
+    return f"{secs // 86400}d {secs % 86400 // 3600}h"
+
+
+def _waiting_24h_cutoff():
+    return utcnow() - timedelta(hours=24)
 
 
 def _table(title: str, columns: list[tuple[str, str]], rows: list[dict]) -> dict:
@@ -287,6 +317,40 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             [[t.transaction_id, t.user_id, t.kind, str(t.amount),
               t.status, _fmt(t.created_at)] for t in txns])
 
+    @app.get("/deposits/export")
+    async def deposits_export(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            rows_db = (await session.execute(
+                select(DepositRequest).order_by(DepositRequest.id.desc()).limit(500)
+            )).scalars().all()
+        return _csv_response("deposits.csv",
+            ["id", "user_id", "method_id", "amount_bdt", "reference", "status", "created"],
+            [[d.id, d.user_id, d.payment_method_id, str(d.amount),
+              d.payment_reference or "", d.status, _fmt(d.created_at)] for d in rows_db])
+
+    @app.get("/withdrawals/export")
+    async def withdrawals_export(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            rows_db = (await session.execute(
+                select(WithdrawalRequest).order_by(WithdrawalRequest.id.desc()).limit(500)
+            )).scalars().all()
+        return _csv_response("withdrawals.csv",
+            ["id", "user_id", "method_id", "amount_bdt", "account", "status", "created"],
+            [[w.id, w.user_id, w.payment_method_id, str(w.amount),
+              w.account_number or "", w.status, _fmt(w.created_at)] for w in rows_db])
+
+    @app.get("/free-accounts/export")
+    async def free_accounts_export(request: Request):
+        await admin_tid(request)
+        async with session_factory() as session:
+            rows_db = await free_acct_svc.list_requests(session, limit=500)
+        return _csv_response("free-accounts.csv",
+            ["id", "user_id", "country_id", "email", "status", "created"],
+            [[f"FA-{r.id}", r.user_id, r.product_id or "", r.email,
+              r.status, _fmt(r.created_at)] for r in rows_db])
+
     @app.get("/proofs/{filename}")
     async def proof_file(request: Request, filename: str):
         """Serve a payment screenshot (admin login required — the auth
@@ -330,66 +394,104 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             now = utcnow()
             daily = await reports_svc.daily_report(session, now)
             monthly = await reports_svc.monthly_report(session, now.year, now.month)
-            # Pending attention: every pending order / deposit / withdrawal /
-            # cancellation in one place, each with one-tap Approve/Reject.
-            attention = []
+            # Pending attention: EVERYTHING waiting — orders, deposits,
+            # withdrawals, cancellations, free-account requests AND unread
+            # user messages — oldest first, each with its waiting time, so
+            # the admin always handles the longest-waiting item first.
+            # (Smart batch 1, owner order 1 Dec 2026.)
+            attention_raw: list[tuple] = []
             pending_orders = (await session.execute(
                 select(Order).where(Order.status.in_(["pending", "under_review"]))
-                .order_by(Order.id.desc()).limit(10)
+                .order_by(Order.id.asc())
             )).scalars().all()
             for o in pending_orders:
-                attention.append({
+                attention_raw.append((o.created_at, {
                     "kind": "Order", "title": o.order_number,
-                    "subtitle": f"{o.kind} • {money_str(o.total_amount)} BDT",
+                    "subtitle": f"{o.kind} • {money_str(o.total_amount)} BDT • ⏳ {_waiting_str(o.created_at)}",
                     "amount": f"{money_str(o.total_amount)} BDT",
                     "detail_url": f"/orders/{o.id}",
                     "proof_url": f"/proofs/{o.payment_proof_path}" if o.payment_proof_path else None,
                     "approve_url": f"/orders/{o.id}/approve",
                     "reject_url": f"/orders/{o.id}/reject",
-                })
+                }))
             pending_deps = (await session.execute(
                 select(DepositRequest).where(DepositRequest.status == "pending")
-                .order_by(DepositRequest.id.desc()).limit(10)
+                .order_by(DepositRequest.id.asc())
             )).scalars().all()
             for d in pending_deps:
-                attention.append({
+                attention_raw.append((d.created_at, {
                     "kind": "Deposit", "title": f"Deposit #{d.id}",
-                    "subtitle": f"ref {d.payment_reference or '—'}",
+                    "subtitle": f"ref {d.payment_reference or '—'} • ⏳ {_waiting_str(d.created_at)}",
                     "amount": f"{money_str(d.amount)} BDT",
                     "detail_url": f"/deposits/{d.id}",
                     "proof_url": f"/proofs/{d.payment_proof_path}" if d.payment_proof_path else None,
                     "approve_url": f"/deposits/{d.id}/approve",
                     "reject_url": f"/deposits/{d.id}/reject",
-                })
+                }))
             pending_wds = (await session.execute(
                 select(WithdrawalRequest).where(WithdrawalRequest.status == "pending")
-                .order_by(WithdrawalRequest.id.desc()).limit(10)
+                .order_by(WithdrawalRequest.id.asc())
             )).scalars().all()
             for w in pending_wds:
-                attention.append({
+                attention_raw.append((w.created_at, {
                     "kind": "Withdrawal", "title": f"Withdrawal #{w.id}",
-                    "subtitle": mask_account(w.account_number),
+                    "subtitle": f"{mask_account(w.account_number)} • ⏳ {_waiting_str(w.created_at)}",
                     "amount": f"{money_str(w.amount)} BDT",
                     "detail_url": f"/withdrawals/{w.id}",
                     "proof_url": None,
                     "approve_url": f"/withdrawals/{w.id}/approve",
                     "reject_url": f"/withdrawals/{w.id}/reject",
-                })
+                }))
             pending_reqs = (await session.execute(
                 select(CancellationRequest).where(CancellationRequest.status == "pending")
-                .order_by(CancellationRequest.id.desc()).limit(10)
+                .order_by(CancellationRequest.id.asc())
             )).scalars().all()
             for r in pending_reqs:
                 order = await session.get(Order, r.order_id)
-                attention.append({
+                attention_raw.append((r.created_at, {
                     "kind": "Cancellation", "title": f"Cancellation #{r.id}",
-                    "subtitle": f"Order {order.order_number if order else f'#{r.order_id}'} • {(r.reason or '')[:40]}",
+                    "subtitle": f"Order {order.order_number if order else f'#{r.order_id}'} • {(r.reason or '')[:40]} • ⏳ {_waiting_str(r.created_at)}",
                     "amount": "—",
                     "detail_url": f"/cancellations/{r.id}",
                     "proof_url": f"/proofs/{order.payment_proof_path}" if order and order.payment_proof_path else None,
                     "approve_url": f"/cancellations/{r.id}/approve",
                     "reject_url": f"/cancellations/{r.id}/reject",
-                })
+                }))
+            pending_fas = (await session.execute(
+                select(FreeAccountRequest).where(FreeAccountRequest.status == "pending")
+                .order_by(FreeAccountRequest.id.asc())
+            )).scalars().all()
+            for fa in pending_fas:
+                fa_user = await session.get(User, fa.user_id)
+                attention_raw.append((fa.created_at, {
+                    "kind": "Free Account", "title": f"FA-{fa.id}",
+                    "subtitle": f"@{fa_user.username or fa_user.telegram_id} • {fa.email} • ⏳ {_waiting_str(fa.created_at)}",
+                    "amount": "FREE",
+                    "detail_url": f"/free-accounts/{fa.id}",
+                    "proof_url": None,
+                    "approve_url": f"/free-accounts/{fa.id}/approve",
+                    "reject_url": f"/free-accounts/{fa.id}/reject",
+                }))
+            unread = (await session.execute(
+                select(UserMessage.user_id, func.count(UserMessage.id).label("n"),
+                       func.max(UserMessage.created_at).label("last_at"))
+                .where(UserMessage.is_read.is_(False))
+                .group_by(UserMessage.user_id)
+                .order_by(func.max(UserMessage.created_at).asc())
+            )).all()
+            for row in unread:
+                u = await session.get(User, row.user_id)
+                attention_raw.append((row.last_at, {
+                    "kind": "💬 Unread message", "title": f"@{u.username or u.telegram_id}" if u else f"User {row.user_id}",
+                    "subtitle": f"{row.n} unread message(s) • ⏳ {_waiting_str(row.last_at)}",
+                    "amount": f"💬 {row.n}",
+                    "detail_url": f"/messages/{row.user_id}",
+                    "proof_url": None,
+                    "approve_url": None,
+                    "reject_url": None,
+                }))
+            attention_raw.sort(key=lambda pair: _as_aware(pair[0]) or datetime.min.replace(tzinfo=timezone.utc))
+            attention = [item for _, item in attention_raw[:15]]
         cards = [
             ("Total Users", stats["users"]),
             ("Active Users", stats["active_users"]),
@@ -410,8 +512,108 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             "month_orders": monthly["orders"],
             "month_revenue": monthly["completed_volume_bdt"],
         }
+        # Weekly revenue chart (smart batch 1): approved/completed order
+        # totals per day for the last 7 days, oldest day first.
+        week_start = utcnow() - timedelta(days=7)
+        week_orders = (await session.execute(
+            select(Order).where(
+                Order.status.in_(["approved", "completed"]),
+                Order.created_at >= week_start,
+            )
+        )).scalars().all()
+        weekly: list[dict] = []
+        for back in range(6, -1, -1):
+            day = (utcnow() - timedelta(days=back)).date()
+            total = sum(
+                (o.total_amount for o in week_orders
+                 if o.created_at and o.created_at.date() == day),
+                Decimal("0"),
+            )
+            weekly.append({"label": day.strftime("%a %d"), "value": total})
         return render(request, "dashboard.html", title="Overview", cards=cards, recent=recent,
-                      attention=attention, revenue=revenue)
+                      attention=attention, revenue=revenue, weekly=weekly)
+
+    @app.get("/search", response_class=HTMLResponse)
+    async def global_search(request: Request, q: str = ""):
+        """One search box for everything (smart batch 1): orders by
+        PP-number or TrxID, users by name / @username / Telegram ID,
+        deposits by TrxID, withdrawals by account number. Bangla text
+        matches too (ilike on the stored text)."""
+        await admin_tid(request)
+        query = (q or "").strip()
+        results = {"orders": [], "users": [], "deposits": [], "withdrawals": []}
+        if query:
+            async with session_factory() as session:
+                results["orders"] = await orders_svc.search_orders(session, query=query, limit=10)
+                results["users"] = await users_svc.list_users(session, search=query, limit=10)
+                like = f"%{query}%"
+                results["deposits"] = (await session.execute(
+                    select(DepositRequest).where(DepositRequest.payment_reference.ilike(like))
+                    .order_by(DepositRequest.id.desc()).limit(10))).scalars().all()
+                results["withdrawals"] = (await session.execute(
+                    select(WithdrawalRequest).where(WithdrawalRequest.account_number.ilike(like))
+                    .order_by(WithdrawalRequest.id.desc()).limit(10))).scalars().all()
+                if query.isdigit():
+                    direct = await users_svc.get_user_by_telegram(session, int(query))
+                    if direct is not None and all(u.id != direct.id for u in results["users"]):
+                        results["users"] = [direct, *results["users"]]
+        return render(request, "search.html", title="Search", q=query, **results)
+
+    @app.get("/top-customers", response_class=HTMLResponse)
+    async def top_customers(request: Request):
+        """Top customers by total volume (smart batch 1): buy total +
+        sell payout across approved/completed orders, best first."""
+        await admin_tid(request)
+        async with session_factory() as session:
+            orders = await orders_svc.search_orders(session, limit=500)
+            totals: dict[int, dict] = {}
+            for o in orders:
+                if o.status not in ("approved", "completed"):
+                    continue
+                entry = totals.setdefault(
+                    o.user_id, {"buy": Decimal("0"), "sell": Decimal("0"), "count": 0})
+                if o.kind == "buy":
+                    entry["buy"] += o.total_amount or Decimal("0")
+                elif o.kind in ("sell", "quick_sell"):
+                    entry["sell"] += o.payout_amount or Decimal("0")
+                entry["count"] += 1
+            rows = []
+            ranked = sorted(totals.items(),
+                            key=lambda kv: kv[1]["buy"] + kv[1]["sell"], reverse=True)[:20]
+            for user_id, entry in ranked:
+                user = await session.get(User, user_id)
+                rows.append({
+                    "user": f"@{user.username or user.telegram_id}" if user else f"#{user_id}",
+                    "telegram_id": user.telegram_id if user else "—",
+                    "orders": str(entry["count"]),
+                    "buy_total": money_str(entry["buy"]),
+                    "sell_payout": money_str(entry["sell"]),
+                    "total": money_str(entry["buy"] + entry["sell"]),
+                    "url": f"/users/{user_id}",
+                })
+        return render(request, "table.html", **_table(
+            "Top Customers", [("user", "User"), ("telegram_id", "Telegram ID"),
+                             ("orders", "Orders"), ("buy_total", "Buy total BDT"),
+                             ("sell_payout", "Sell payout BDT"), ("total", "Total BDT")], rows))
+
+    @app.get("/activity", response_class=HTMLResponse)
+    async def activity_log(request: Request):
+        """Admin activity log (smart batch 1): who approved / rejected /
+        changed what, newest first. Written by admin_svc.audit()."""
+        await admin_tid(request)
+        async with session_factory() as session:
+            rows_db = (await session.execute(
+                select(ActivityLog).order_by(ActivityLog.id.desc()).limit(100)
+            )).scalars().all()
+            rows = [{
+                "when": _fmt(r.created_at),
+                "admin": str(r.user_id or "—"),
+                "action": r.action,
+                "details": r.details or "—",
+            } for r in rows_db]
+        return render(request, "table.html", **_table(
+            "Activity Log", [("when", "When"), ("admin", "Admin"), ("action", "Action"),
+                            ("details", "Details")], rows))
 
     # ---------------------------------------------------------------- users
     @app.get("/users", response_class=HTMLResponse)
@@ -665,12 +867,17 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         return rows
 
     @app.get("/orders", response_class=HTMLResponse)
-    async def orders_page(request: Request, q: str = "", status: str = "", kind: str = ""):
+    async def orders_page(request: Request, q: str = "", status: str = "", kind: str = "", waiting: str = ""):
         await admin_tid(request)
         async with session_factory() as session:
             orders = await orders_svc.search_orders(
                 session, query=q or None, status=status or None, kind=kind or None, limit=100
             )
+        if waiting == "24h":
+            cutoff = _waiting_24h_cutoff()
+            orders = [o for o in orders
+                      if o.status in ("pending", "under_review")
+                      and _as_aware(o.created_at) and _as_aware(o.created_at) < cutoff]
         return render(request, "table.html", **_table(
             "Orders", [("order_number", "Order"), ("kind", "Kind"), ("category", "Category"),
                        ("quantity", "Qty"), ("total", "Total BDT"), ("status", "Status"),
@@ -678,8 +885,9 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                        ("actions", "Actions")], _order_rows(orders, "/orders")), search=q,
             export_url="/orders/export",
             filter_chips=[
-                ("All", "/orders", status == ""),
-                ("⏳ Pending", "/orders?status=pending", status == "pending"),
+                ("All", "/orders", status == "" and waiting == ""),
+                ("⏳ Pending", "/orders?status=pending", status == "pending" and waiting == ""),
+                ("⏳ 24h+ waiting", "/orders?status=pending&waiting=24h", waiting == "24h"),
                 ("✅ Approved", "/orders?status=approved", status == "approved"),
                 ("✔️ Completed", "/orders?status=completed", status == "completed"),
                 ("❌ Rejected", "/orders?status=rejected", status == "rejected"),
@@ -760,8 +968,19 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         if order.status in ("pending", "under_review"):
             actions += [("Approve", f"/orders/{order.id}/approve", True),
                         ("Reject", f"/orders/{order.id}/reject", True)]
+        # One-tap order summary for posting (smart batch 1).
+        summary = (
+            f"Order {order.order_number}\n"
+            f"Product: {product.name if product else order.category or '—'}\n"
+            f"Qty: {order.quantity} • Total: {money_str(order.total_amount)} BDT"
+            + (f" • Payout: {money_str(order.payout_amount)} BDT" if order.payout_amount is not None else "")
+            + f"\nUser: @{user.username or user.telegram_id} ({user.telegram_id})\n"
+            f"Status: {order.status}"
+        )
         return render(request, "detail.html", title=f"Order {order.order_number}",
                       fields=fields, actions=actions, error=error,
+                      copy_text=summary,
+                      note_form={"action": f"/orders/{order.id}/note", "value": order.admin_note or ""},
                       proof_image=f"/proofs/{order.payment_proof_path}" if order.payment_proof_path else None,
                       sub_tables=[
                           _table("Status history", [("new_status", "Status"), ("note", "Note"),
@@ -854,6 +1073,20 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             _with_param(f"/orders/{order_id_int}", "msg", f"Order {order_number} rejected"),
             status_code=303)
 
+    @app.post("/orders/{order_id}/note")
+    async def order_note(request: Request, order_id: str, note: str = Form("")):
+        """Admin note on an order (smart batch 1) — a private reminder
+        for the admin, shown on the order detail page."""
+        tid = await require_perm(request, "orders.approve")
+        async with session_factory() as session:
+            order = await _resolve_order(session, order_id)
+            if order is None:
+                return RedirectResponse(_with_param("/orders", "error", f"Order not found: {order_id}"), status_code=303)
+            order.admin_note = note.strip() or None
+            await session.commit()
+            await admin_svc.audit(session, tid, "order.note", f"order={order.order_number}")
+        return RedirectResponse(_with_param(f"/orders/{order.id}", "msg", "Note saved"), status_code=303)
+
     # ---------------------------------------------------------------- wallet
     @app.get("/wallet", response_class=HTMLResponse)
     async def wallet_page(request: Request):
@@ -874,13 +1107,17 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
 
     # ---------------------------------------------------------------- deposits / withdrawals
     @app.get("/deposits", response_class=HTMLResponse)
-    async def deposits_page(request: Request, status: str = ""):
+    async def deposits_page(request: Request, status: str = "", waiting: str = ""):
         await admin_tid(request)
         async with session_factory() as session:
             stmt = select(DepositRequest).order_by(DepositRequest.id.desc()).limit(100)
             if status:
                 stmt = stmt.where(DepositRequest.status == status)
             rows_db = (await session.execute(stmt)).scalars().all()
+            if waiting == "24h":
+                cutoff = _waiting_24h_cutoff()
+                rows_db = [r for r in rows_db
+                           if r.status == "pending" and _as_aware(r.created_at) and _as_aware(r.created_at) < cutoff]
             rows = [{
                 "id": r.id, "user_id": r.user_id, "amount": money_str(r.amount),
                 "reference": r.payment_reference or "—", "status": r.status,
@@ -895,7 +1132,15 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             "Deposit Requests", [("id", "ID"), ("user_id", "User ID"), ("amount", "Amount BDT"),
                                  ("reference", "Reference"), ("status", "Status"),
                                  ("proof", "Proof"), ("created", "Created"),
-                                 ("actions", "Actions")], rows))
+                                 ("actions", "Actions")], rows),
+            export_url="/deposits/export",
+            filter_chips=[
+                ("All", "/deposits", status == "" and waiting == ""),
+                ("⏳ Pending", "/deposits?status=pending", status == "pending" and waiting == ""),
+                ("⏳ 24h+ waiting", "/deposits?status=pending&waiting=24h", waiting == "24h"),
+                ("✅ Approved", "/deposits?status=approved", status == "approved"),
+                ("❌ Rejected", "/deposits?status=rejected", status == "rejected"),
+            ])
 
     @app.get("/deposits/{dep_id}", response_class=HTMLResponse)
     async def deposit_detail(request: Request, dep_id: int, error: str | None = None):
@@ -971,13 +1216,17 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             status_code=303)
 
     @app.get("/withdrawals", response_class=HTMLResponse)
-    async def withdrawals_page(request: Request, status: str = ""):
+    async def withdrawals_page(request: Request, status: str = "", waiting: str = ""):
         await admin_tid(request)
         async with session_factory() as session:
             stmt = select(WithdrawalRequest).order_by(WithdrawalRequest.id.desc()).limit(100)
             if status:
                 stmt = stmt.where(WithdrawalRequest.status == status)
             rows_db = (await session.execute(stmt)).scalars().all()
+            if waiting == "24h":
+                cutoff = _waiting_24h_cutoff()
+                rows_db = [r for r in rows_db
+                           if r.status == "pending" and _as_aware(r.created_at) and _as_aware(r.created_at) < cutoff]
             rows = [{
                 "id": r.id, "user_id": r.user_id, "amount": money_str(r.amount),
                 "account": mask_account(r.account_number), "status": r.status,
@@ -990,7 +1239,15 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         return render(request, "table.html", **_table(
             "Withdrawal Requests", [("id", "ID"), ("user_id", "User ID"), ("amount", "Amount BDT"),
                                     ("account", "Account"), ("status", "Status"), ("created", "Created"),
-                                    ("actions", "Actions")], rows))
+                                    ("actions", "Actions")], rows),
+            export_url="/withdrawals/export",
+            filter_chips=[
+                ("All", "/withdrawals", status == "" and waiting == ""),
+                ("⏳ Pending", "/withdrawals?status=pending", status == "pending" and waiting == ""),
+                ("⏳ 24h+ waiting", "/withdrawals?status=pending&waiting=24h", waiting == "24h"),
+                ("✅ Approved", "/withdrawals?status=approved", status == "approved"),
+                ("❌ Rejected", "/withdrawals?status=rejected", status == "rejected"),
+            ])
 
     @app.get("/withdrawals/{wd_id}", response_class=HTMLResponse)
     async def withdrawal_detail(request: Request, wd_id: int, error: str | None = None):
@@ -1072,10 +1329,18 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
 
     # ---------------------------------------------------------------- free accounts
     @app.get("/free-accounts", response_class=HTMLResponse)
-    async def free_accounts_page(request: Request, status: str = ""):
+    async def free_accounts_page(request: Request, status: str = "", waiting: str = ""):
         await admin_tid(request)
         async with session_factory() as session:
             rows_db = await free_acct_svc.list_requests(session, status=status or None, limit=100)
+            if waiting == "24h":
+                cutoff = _waiting_24h_cutoff()
+                rows_db = [r for r in rows_db
+                           if r.status == "pending" and _as_aware(r.created_at) and _as_aware(r.created_at) < cutoff]
+            # Oldest first for the pending queue (FIFO — nobody waits
+            # longer than they have to); history views stay newest first.
+            if status == "pending" or waiting == "24h":
+                rows_db = sorted(rows_db, key=lambda r: _as_aware(r.created_at) or datetime.min.replace(tzinfo=timezone.utc))
             rows = []
             for r in rows_db:
                 user = await session.get(User, r.user_id)
@@ -1085,6 +1350,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                     "country": product.name if product else "—",
                     "email": r.email, "status": r.status,
                     "password": f"❌ WRONG ×{r.password_attempts}" if r.password_incorrect else "—",
+                    "waiting": _waiting_str(r.created_at) if r.status == "pending" else "—",
                     "created": _fmt(r.created_at), "url": f"/free-accounts/{r.id}",
                     **_list_action_buttons(
                         f"/free-accounts/{r.id}/approve" if r.status == "pending" else None,
@@ -1095,7 +1361,16 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             "Free Play Points Accounts", [("id", "ID"), ("user", "User"), ("country", "Country"),
                                          ("email", "Email"), ("status", "Status"),
                                          ("password", "Password"),
-                                         ("created", "Created"), ("actions", "Actions")], rows))
+                                         ("waiting", "⏳ Waiting"),
+                                         ("created", "Created"), ("actions", "Actions")], rows),
+            export_url="/free-accounts/export",
+            filter_chips=[
+                ("All", "/free-accounts", status == "" and waiting == ""),
+                ("⏳ Pending", "/free-accounts?status=pending", status == "pending" and waiting == ""),
+                ("⏳ 24h+ waiting", "/free-accounts?status=pending&waiting=24h", waiting == "24h"),
+                ("✅ Approved", "/free-accounts?status=approved", status == "approved"),
+                ("❌ Rejected", "/free-accounts?status=rejected", status == "rejected"),
+            ])
 
     @app.get("/free-accounts/{req_id}", response_class=HTMLResponse)
     async def free_account_detail(request: Request, req_id: int, error: str | None = None):

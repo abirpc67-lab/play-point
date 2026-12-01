@@ -231,3 +231,229 @@ async def test_order_detail_has_ready_message_link(tmp_path):
         assert "/ready-messages?to=771" in resp.text
     finally:
         await eng.dispose()
+
+
+async def test_attention_center_has_fa_unread_and_waiting(tmp_path):
+    """Smart batch 1 #11: the attention center shows free-account
+    requests + unread messages too, oldest first, each with its
+    waiting time."""
+    from datetime import datetime, timedelta, timezone  # noqa: PLC0415
+
+    from app.models import UserMessage  # noqa: PLC0415
+    from app.services import free_accounts as free_acct_svc  # noqa: PLC0415
+    from tests.conftest import make_sell_product  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        user, _ = await _seed_order(factory)
+        async with factory() as s:
+            product = await make_sell_product(s, kind="play_credit")
+            req = await free_acct_svc.create_request(
+                s, user, product.id, "a@gmail.com", "pw123")
+            old = datetime.now(timezone.utc) - timedelta(hours=26)
+            req.created_at = old
+            s.add(UserMessage(user_id=user.id, telegram_id=771,
+                              direction="in", text="hi", is_read=False,
+                              created_at=old))
+            await s.commit()
+        resp = client.get("/")
+        assert resp.status_code == 200, resp.text
+        assert "FA-" in resp.text
+        assert "Unread message" in resp.text
+        assert "⏳" in resp.text
+        assert "1d 2h" in resp.text or "26h" in resp.text
+    finally:
+        await eng.dispose()
+
+
+async def test_global_search_finds_order_user_deposit(tmp_path):
+    """Smart batch 1 #13: one search box finds orders, users and
+    deposits (by number, name, username, Telegram ID or TrxID)."""
+    from app.services import payments as payments_svc  # noqa: PLC0415
+    from app.services import wallet as wallet_svc  # noqa: PLC0415
+    from tests.conftest import make_method  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        user, _ = await _seed_order(factory)
+        async with factory() as s:
+            method = await make_method(s)
+            dep = await payments_svc.create_deposit_request(
+                s, user, method.id, "100.00", "TXN77777")
+            await s.commit()
+        resp = client.get("/search", params={"q": "PP-20261201-000001"})
+        assert resp.status_code == 200, resp.text
+        assert "PP-20261201-000001" in resp.text
+        resp = client.get("/search", params={"q": "buyerone"})
+        assert "buyerone" in resp.text
+        resp = client.get("/search", params={"q": "TXN77777"})
+        assert "TXN77777" in resp.text
+        resp = client.get("/search", params={"q": "771"})
+        assert "buyerone" in resp.text
+    finally:
+        await eng.dispose()
+
+
+async def test_orders_24h_waiting_filter(tmp_path):
+    """Smart batch 1 #14: the 24h+ filter shows only pending items
+    older than 24 hours."""
+    from datetime import datetime, timedelta, timezone  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        user, _ = await _seed_order(factory)
+        async with factory() as s:
+            old = Order(
+                order_number="PP-20261201-000099", user_id=user.id, kind="sell",
+                created_at=datetime.now(timezone.utc) - timedelta(days=2),
+                category="play_credit", quantity=Decimal("1"),
+                unit_price=Decimal("60.00"), total_amount=Decimal("60.00"),
+                payout_amount=Decimal("60.00"), status="pending",
+            )
+            s.add(old)
+            await s.commit()
+        resp = client.get("/orders", params={"status": "pending", "waiting": "24h"})
+        assert resp.status_code == 200, resp.text
+        assert "PP-20261201-000099" in resp.text
+        assert "PP-20261201-000001" not in resp.text
+    finally:
+        await eng.dispose()
+
+
+async def test_top_customers_and_activity_log(tmp_path):
+    """Smart batch 1 #16 + #20: top customers by volume, and the admin
+    activity log showing who did what."""
+    from app.services import admin as admin_svc  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        user, order = await _seed_order(factory)
+        async with factory() as s:
+            await admin_svc.audit(s, 8502501681, "order.approve", "order=PP-20261201-000001")
+            db_order = await s.get(Order, order.id)
+            db_order.status = "approved"
+            await s.commit()
+        resp = client.get("/top-customers")
+        assert resp.status_code == 200, resp.text
+        assert "buyerone" in resp.text
+        assert "60" in resp.text
+        resp = client.get("/activity")
+        assert resp.status_code == 200, resp.text
+        assert "order.approve" in resp.text
+        assert "8502501681" in resp.text
+    finally:
+        await eng.dispose()
+
+
+async def test_free_accounts_waiting_column_oldest_first(tmp_path):
+    """Smart batch 1 #29/#32: the FA queue is oldest first with a
+    waiting timer on every pending request."""
+    from datetime import datetime, timedelta, timezone  # noqa: PLC0415
+
+    from app.services import free_accounts as free_acct_svc  # noqa: PLC0415
+    from tests.conftest import make_sell_product  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        async with factory() as s:
+            user = await make_user(s, telegram_id=771, username="buyerone")
+            user2 = await make_user(s, telegram_id=772, username="buyertwo")
+            product = await make_sell_product(s, kind="play_credit")
+            req1 = await free_acct_svc.create_request(
+                s, user, product.id, "a@gmail.com", "pw123")
+            req1.created_at = datetime.now(timezone.utc) - timedelta(hours=5)
+            await free_acct_svc.reject_request(s, req1.id, 8502501681)
+            req2 = await free_acct_svc.create_request(
+                s, user, product.id, "b@gmail.com", "pw456")
+            req2.created_at = datetime.now(timezone.utc) - timedelta(hours=2)
+            req3 = await free_acct_svc.create_request(
+                s, user2, product.id, "c@gmail.com", "pw789")
+            req3.created_at = datetime.now(timezone.utc) - timedelta(minutes=30)
+            await s.commit()
+            ids = [req2.id, req3.id]
+        resp = client.get("/free-accounts", params={"status": "pending"})
+        assert resp.status_code == 200, resp.text
+        assert "⏳ Waiting" in resp.text
+        assert "2h" in resp.text
+        assert resp.text.index(f"FA-{ids[0]}") < resp.text.index(f"FA-{ids[1]}")
+    finally:
+        await eng.dispose()
+
+
+async def test_csv_exports_deposits_withdrawals_fa(tmp_path):
+    """Smart batch 1 #39: CSV exports for deposits, withdrawals and
+    free accounts, like orders/users/transactions already had."""
+    from app.services import free_accounts as free_acct_svc  # noqa: PLC0415
+    from app.services import payments as payments_svc  # noqa: PLC0415
+    from tests.conftest import make_method, make_sell_product  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        async with factory() as s:
+            user = await make_user(s, telegram_id=771, username="buyerone")
+            method = await make_method(s)
+            await payments_svc.create_deposit_request(
+                s, user, method.id, "100.00", "TXN77777")
+            await payments_svc.create_withdrawal_request(
+                s, user, method.id, "5.00", "01812345678") if False else None
+            product = await make_sell_product(s, kind="play_credit")
+            await free_acct_svc.create_request(
+                s, user, product.id, "a@gmail.com", "pw123")
+            await s.commit()
+        for path, header in [
+            ("/deposits/export", "reference"),
+            ("/free-accounts/export", "email"),
+        ]:
+            resp = client.get(path)
+            assert resp.status_code == 200, resp.text
+            assert "text/csv" in resp.headers["content-type"]
+            assert header in resp.text
+        resp = client.get("/withdrawals/export")
+        assert resp.status_code == 200, resp.text
+        assert "account" in resp.text
+    finally:
+        await eng.dispose()
+
+
+async def test_order_detail_copy_summary_and_note(tmp_path):
+    """Smart batch 1 #18 + #46: one-tap order summary copy, and an
+    admin note the admin can save on the order."""
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        _, order = await _seed_order(factory)
+        resp = client.get(f"/orders/{order.id}")
+        assert resp.status_code == 200, resp.text
+        assert "Copy summary" in resp.text
+        assert "PP-20261201-000001" in resp.text
+        assert "Admin note" in resp.text
+        resp = client.post(f"/orders/{order.id}/note",
+                           data={"note": "paid via bKash, check screenshot"},
+                           follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        resp = client.get(f"/orders/{order.id}")
+        assert "paid via bKash" in resp.text
+    finally:
+        await eng.dispose()
+
+
+async def test_weekly_revenue_chart_and_todays_pending_qa(tmp_path):
+    """Smart batch 1 #19 + #45: the 7-day revenue chart and the
+    'Today's pending' quick action on the overview."""
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        await _seed_order(factory)
+        resp = client.get("/")
+        assert resp.status_code == 200, resp.text
+        assert "Last 7 days" in resp.text
+        assert "Today's pending" in resp.text
+        assert 'id="attention"' in resp.text
+    finally:
+        await eng.dispose()

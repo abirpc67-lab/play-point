@@ -26,7 +26,7 @@
         ("Money · টাকা", ["Wallet", "Deposits", "Withdrawals", "Payment Methods", "Transactions"]),
         ("Catalog · ক্যাটালগ", ["Products", "Pricing"]),
         ("Support · সহায়তা", ["Cancellations", "Announcements", "Support", "Messages", "Ready Messages"]),
-        ("Admin · প্রশাসন", ["Reports & Analytics", "Admin Roles", "Notification Settings", "System Settings", "Security Logs", "Database Backup"]),
+        ("Admin · প্রশাসন", ["Reports & Analytics", "Top Customers", "Activity Log", "Admin Roles", "Notification Settings", "System Settings", "Security Logs", "Database Backup"]),
       ] %}
       {% for group_label, names in nav_groups %}
       <div class="nav-group">{{ group_label }}</div>
@@ -54,6 +54,9 @@
         {% if admin_tid %}<span class="page-sub">Signed in as {{ admin_tid }}</span>{% endif %}
       </div>
       <div class="page-actions">{% block page_actions %}{% endblock %}</div>
+      <form method="get" action="/search" class="global-search">
+        <input type="search" name="q" placeholder="🔍 Search order / user / TrxID…" aria-label="Global search" value="{{ q or '' }}">
+      </form>
     </div>
     {% block content %}{% endblock %}
   </main>

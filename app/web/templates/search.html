@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="muted">One search for everything — order number, TrxID, user name, @username, Telegram ID, account number. Bangla লিখলেও খুঁজবে।</p>
+{% if not q %}
+<p class="muted">Type something in the search box above to find it.</p>
+{% else %}
+{% if not orders and not users and not deposits and not withdrawals %}
+<p class="muted">No results for "{{ q }}".</p>
+{% endif %}
+{% if orders %}
+<h2>📋 Orders</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Order</th><th>Kind</th><th>Status</th><th>Total</th></tr></thead>
+  <tbody>
+  {% for o in orders %}
+  <tr><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td><td>{{ o.kind }}</td><td>{{ o.status }}</td><td>{{ o.total_amount }} BDT</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% if users %}
+<h2>👥 Users</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>User</th><th>Telegram ID</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for u in users %}
+  <tr><td><a href="/users/{{ u.id }}">@{{ u.username or u.telegram_id }}</a></td><td>{{ u.telegram_id }}</td><td>{{ u.status }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% if deposits %}
+<h2>⬇️ Deposits</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>ID</th><th>Amount</th><th>Reference</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for d in deposits %}
+  <tr><td><a href="/deposits/{{ d.id }}">#{{ d.id }}</a></td><td>{{ d.amount }} BDT</td><td>{{ d.payment_reference or "—" }}</td><td>{{ d.status }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% if withdrawals %}
+<h2>⬆️ Withdrawals</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>ID</th><th>Amount</th><th>Account</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for w in withdrawals %}
+  <tr><td><a href="/withdrawals/{{ w.id }}">#{{ w.id }}</a></td><td>{{ w.amount }} BDT</td><td>{{ w.account_number or "—" }}</td><td>{{ w.status }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% endif %}
+{% endblock %}

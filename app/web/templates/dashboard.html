@@ -39,6 +39,7 @@
 
 <h2>⚡ Quick Actions · দ্রুত কাজ</h2>
 <div class="quick-actions">
+  <a class="qa-card" href="/#attention"><span class="qa-icon">⏳</span><span class="qa-label">Today's pending</span><span class="qa-sub">All waiting items</span></a>
   <a class="qa-card" href="/orders?status=pending"><span class="qa-icon">📋</span><span class="qa-label">Pending Orders</span><span class="qa-sub">Approve / Reject</span></a>
   <a class="qa-card" href="/messages"><span class="qa-icon">💬</span><span class="qa-label">Live Messages</span><span class="qa-sub">User chats, live</span></a>
   <a class="qa-card" href="/free-accounts"><span class="qa-icon">🎮</span><span class="qa-label">Free Accounts</span><span class="qa-sub">Login + approve</span></a>
@@ -57,7 +58,8 @@
   <div class="card card-accent c-gold"><div class="card-body"><div class="card-label">This month — revenue</div><div class="card-value money">{{ revenue.month_revenue }} BDT</div></div></div>
 </div>
 
-<h2>⏳ Pending attention · অপেক্ষমাণ কাজ</h2>
+<h2 id="attention">⏳ Pending attention · অপেক্ষমাণ কাজ</h2>
+<p class="muted">সবচেয়ে পুরনো অপেক্ষমাণ কাজ আগে — প্রতিটার পাশে অপেক্ষার সময় (⏳) দেওয়া আছে।</p>
 {% if attention %}
 <div class="attention-list">
   {% for item in attention %}
@@ -72,8 +74,12 @@
       <div class="attention-amount">{{ item.amount }}</div>
     </div>
     <span class="row-actions">
+      {% if item.approve_url %}
       <form method="post" action="{{ item.approve_url }}"><input type="hidden" name="next" value="/"><button type="submit" class="btn-approve">Approve</button></form>
       <form method="post" action="{{ item.reject_url }}"><input type="hidden" name="next" value="/"><button type="submit" class="btn-reject">Reject</button></form>
+      {% else %}
+      <a class="btn btn-ghost btn-sm" href="{{ item.detail_url }}">Open →</a>
+      {% endif %}
     </span>
   </div>
   {% endfor %}
@@ -124,6 +130,27 @@
     {% endfor %}
     {% else %}
     <p class="chart-empty">No orders yet.</p>
+    {% endif %}
+  {# Weekly revenue — approved/completed totals per day, last 7 days. #}
+  <div class="chart-box" id="pp-chart-weekly">
+    <h3>📈 Last 7 days — revenue (BDT)</h3>
+    <div class="chart-sub">গত ৭ দিনের বিক্রয় · approved + completed orders</div>
+    {% if weekly %}
+    {% set ns = namespace(max_val=0) %}
+    {% for d in weekly %}{% if d.value|float > ns.max_val %}{% set ns.max_val = d.value|float %}{% endif %}{% endfor %}
+    <svg viewBox="0 0 560 200" role="img" aria-label="Last 7 days revenue bar chart">
+      <line x1="40" y1="10" x2="40" y2="165" stroke="var(--border)" />
+      <line x1="40" y1="165" x2="550" y2="165" stroke="var(--border)" />
+      {% for d in weekly %}
+      {% set x = 52 + loop.index0 * 68 %}
+      {% set h = (d.value|float / ns.max_val * 130) if ns.max_val else 0 %}
+      <rect x="{{ x }}" y="{{ 165 - h }}" width="48" height="{{ h }}" rx="4" style="fill: var(--accent)" />
+      <text class="bar-value" x="{{ x + 24 }}" y="{{ (165 - h - 6) if h > 12 else 152 }}" text-anchor="middle">{{ d.value }} ৳</text>
+      <text class="bar-label" x="{{ x + 24 }}" y="182" text-anchor="middle">{{ d.label }}</text>
+      {% endfor %}
+    </svg>
+    {% else %}
+    <p class="chart-empty">No revenue yet — chart will appear once orders are approved.</p>
     {% endif %}
   </div>
 </div>

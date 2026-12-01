@@ -30,6 +30,16 @@
   {% endfor %}
 </div>
 {% endif %}
+{% if copy_text %}
+<p><button type="button" class="copy-btn" data-copy="{{ copy_text }}" title="Copy summary">📋 Copy summary</button></p>
+{% endif %}
+{% if note_form %}
+<h2>📝 Admin note · অ্যাডমিন নোট</h2>
+<form method="post" action="{{ note_form.action }}" class="form">
+  <label>Private note for this order (only admins see it)<textarea name="note" rows="3">{{ note_form.value }}</textarea></label>
+  <button type="submit">💾 Save note</button>
+</form>
+{% endif %}
 {% if free_account %}
 <h2>Steps · ধাপগুলো</h2>
 <ol class="steps">

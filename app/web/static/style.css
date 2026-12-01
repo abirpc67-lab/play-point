@@ -135,6 +135,8 @@ html[data-theme="light"] .nav-search { background: #1f2937; color: #e5e7eb; bord
 .content { flex: 1; padding: 24px 28px; max-width: 1180px; min-width: 0; }
 .topbar { display: none; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+.global-search { margin-left: auto; }
+.global-search input { min-width: 220px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 14px; }
 .page-head h1 { margin: 0; letter-spacing: -0.02em; font-weight: 800; }
 .page-head .page-sub { color: var(--muted); font-size: 13px; }
 .page-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
