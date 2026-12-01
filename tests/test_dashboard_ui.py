@@ -40,6 +40,9 @@ async def test_home_has_quick_actions_and_badges(tmp_path):
         assert "Ready Messages" in resp.text
         assert "Export CSV" in resp.text
         assert "View all pending" in resp.text
+        # Bright theme (v3.1): stat cards carry their own vivid accent.
+        assert "card-accent c-cyan" in resp.text
+        assert "barGrad" in resp.text
         badges = client.get("/api/nav-badges")
         assert badges.status_code == 200
         assert badges.json().get("/orders") == 1
