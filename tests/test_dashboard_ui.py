@@ -90,15 +90,20 @@ async def test_orders_filter_chips(tmp_path):
         await eng.dispose()
 
 
-async def test_ready_messages_prefill_to(tmp_path):
+async def test_ready_messages_user_picker_no_typing(tmp_path):
+    """Smart send (owner order 1 Dec 2026): no Telegram ID typing — pick
+    the user by name from a dropdown; ?to= pre-selects them."""
     fake = _FakeBot()
     client, factory, eng = await _web_client_with_bot(tmp_path, fake)
     try:
+        await _seed_order(factory)
         async with factory() as s:
             await ready_svc.ensure_seed(s)
         resp = client.get("/ready-messages?to=771")
         assert resp.status_code == 200, resp.text
-        assert 'value="771"' in resp.text
+        assert 'value="771" selected' in resp.text
+        assert "buyerone" in resp.text
+        assert 'type="text" name="telegram_id"' not in resp.text
     finally:
         await eng.dispose()
 
@@ -182,5 +187,47 @@ async def test_user_profile_shows_saved_payout_numbers(tmp_path):
         resp = client.get(f"/users/{user_id}", follow_redirects=False)
         assert resp.status_code == 200
         assert "Nagad: 01812345678" in resp.text
+    finally:
+        await eng.dispose()
+
+
+async def test_free_account_detail_has_one_tap_send_buttons(tmp_path):
+    """Smart send (owner order 1 Dec 2026): on the free-account detail
+    page every ready message is one button — no dropdown, no Telegram ID
+    typing, one tap sends it to this user."""
+    from app.services import free_accounts as free_acct_svc  # noqa: PLC0415
+    from tests.conftest import make_sell_product  # noqa: PLC0415
+
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        async with factory() as s:
+            user = await make_user(s, telegram_id=771, username="buyerone")
+            product = await make_sell_product(s, kind="play_credit")
+            await ready_svc.ensure_seed(s)
+            req = await free_acct_svc.create_request(
+                s, user, product.id, "a@gmail.com", "pw123")
+            req_id = req.id
+        resp = client.get(f"/free-accounts/{req_id}")
+        assert resp.status_code == 200, resp.text
+        assert f"/free-accounts/{req_id}/send-message" in resp.text
+        assert 'name="template_id" type="hidden"' not in resp.text  # no select
+        assert '<select name="template_id">' not in resp.text
+        assert 'type="hidden" name="template_id"' in resp.text
+        assert "Code চাই" in resp.text  # a login-step template is one tap away
+    finally:
+        await eng.dispose()
+
+
+async def test_order_detail_has_ready_message_link(tmp_path):
+    """Smart send: every order detail page links straight to the ready
+    messages with this user pre-selected — no ID typing anywhere."""
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        _, order = await _seed_order(factory)
+        resp = client.get(f"/orders/{order.id}")
+        assert resp.status_code == 200, resp.text
+        assert "/ready-messages?to=771" in resp.text
     finally:
         await eng.dispose()

@@ -27,8 +27,13 @@
         <form method="post" action="/ready-messages/{{ m.id }}/delete" style="display:inline" onsubmit="return confirm('Delete this message?')"><button type="submit" class="btn-reject">🗑️ Delete</button></form>
       </div>
       <form method="post" action="/ready-messages/{{ m.id }}/send" class="form" style="margin-top: 10px;">
-        <label>Send to user — Telegram ID
-          <input type="text" name="telegram_id" placeholder="যেমন: 8566578964" inputmode="numeric" value="{{ prefill_to or '' }}">
+        <label>Send to user — নাম বেছে নাও (ID লিখতে হবে না)
+          <select name="telegram_id">
+            <option value="">— একজন user বেছে নাও —</option>
+            {% for u in users %}
+            <option value="{{ u.telegram_id }}" {% if prefill_to and prefill_to|string == u.telegram_id|string %}selected{% endif %}>{{ u.label }}</option>
+            {% endfor %}
+          </select>
         </label>
         <button type="submit">📩 Send this message</button>
       </form>

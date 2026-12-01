@@ -755,7 +755,8 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             ("Admin note", order.admin_note or "—"),
             ("Created", _fmt(order.created_at)),
         ]
-        actions = [("👤 User profile", f"/users/{user.id}", False)]
+        actions = [("👤 User profile", f"/users/{user.id}", False),
+                   ("📩 Send ready message", f"/ready-messages?to={user.telegram_id}", False)]
         if order.status in ("pending", "under_review"):
             actions += [("Approve", f"/orders/{order.id}/approve", True),
                         ("Reject", f"/orders/{order.id}/reject", True)]
@@ -904,14 +905,17 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             if dep is None:
                 raise HTTPException(404, "not found")
             method = await session.get(PaymentMethod, dep.payment_method_id)
+            user = await session.get(User, dep.user_id)
         fields = [("ID", dep.id), ("User ID", dep.user_id),
                   ("Method", method.name if method else "—"),
                   ("Amount", f"{money_str(dep.amount)} BDT"),
                   ("Reference", dep.payment_reference or "—"),
                   ("Payment proof", "📷 attached — see below" if dep.payment_proof_path else "—"),
                   ("Status", dep.status), ("Created", _fmt(dep.created_at))]
-        actions = [("Approve", f"/deposits/{dep.id}/approve", True),
-                   ("Reject", f"/deposits/{dep.id}/reject", True)] if dep.status == "pending" else []
+        actions = [("👤 User profile", f"/users/{dep.user_id}", False),
+                   ("📩 Send ready message", f"/ready-messages?to={user.telegram_id}", False)] if user else []
+        actions += [("Approve", f"/deposits/{dep.id}/approve", True),
+                    ("Reject", f"/deposits/{dep.id}/reject", True)] if dep.status == "pending" else []
         return render(request, "detail.html", title=f"Deposit #{dep.id}", fields=fields, actions=actions,
                       error=error,
                       proof_image=f"/proofs/{dep.payment_proof_path}" if dep.payment_proof_path else None)
@@ -1011,7 +1015,8 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         if wd.reviewed_by:
             fields += [("Reviewed by", str(wd.reviewed_by)),
                        ("Reviewed at", _fmt(wd.reviewed_at))]
-        actions = [("👤 User profile", f"/users/{wd.user_id}", False)]
+        actions = [("👤 User profile", f"/users/{wd.user_id}", False),
+                   ("📩 Send ready message", f"/ready-messages?to={user.telegram_id}", False)]
         actions += [("Approve", f"/withdrawals/{wd.id}/approve", True),
                     ("Reject", f"/withdrawals/{wd.id}/reject", True)] if wd.status == "pending" else []
         return render(request, "detail.html", title=f"Withdrawal #{wd.id}", fields=fields, actions=actions,
@@ -1566,17 +1571,25 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
     async def ready_messages_page(request: Request, to: str = ""):
         """Ready-made messages the admin sends users in one tap (owner
         order 1 Dec 2026 — many login-step texts, Free Items first).
-        ``?to=<telegram_id>`` pre-fills the send forms (e.g. from a user
-        profile)."""
+        ``?to=<telegram_id>`` pre-selects the user (e.g. from a user
+        profile or an order). No Telegram ID typing — pick a name."""
         await admin_tid(request)
         async with session_factory() as session:
             rows = await ready_svc.list_all(session)
+            all_users = (await session.execute(
+                select(User).order_by(User.id))).scalars().all()
         groups: dict[str, list] = {}
         for m in rows:
             groups.setdefault(m.category, []).append(m)
+        users = [{
+            "telegram_id": u.telegram_id,
+            "label": f"{u.first_name or u.username or '-'}"
+                     f" (@{u.username}) · {u.telegram_id}" if u.username
+                     else f"{u.first_name or '-'} · {u.telegram_id}",
+        } for u in all_users]
         return render(request, "ready_messages.html", title="Ready Messages",
                       groups=[{"category": c, "messages": ms} for c, ms in groups.items()],
-                      prefill_to=to.strip())
+                      prefill_to=to.strip(), users=users)
 
     @app.post("/ready-messages/add")
     async def ready_message_add(
@@ -1639,7 +1652,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         try:
             target = int(telegram_id.strip())
         except ValueError:
-            return RedirectResponse(_with_param("/ready-messages", "error", "Enter a numeric Telegram ID."), status_code=303)
+            return RedirectResponse(_with_param("/ready-messages", "error", "Choose a user first."), status_code=303)
         async with session_factory() as session:
             row = await ready_svc.get_message(session, msg_id)
             user = await users_svc.get_user_by_telegram(session, target)

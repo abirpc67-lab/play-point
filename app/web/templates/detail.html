@@ -69,17 +69,14 @@
 <form method="post" action="/free-accounts/{{ free_account.req_id }}/password-incorrect" class="form">
   <button type="submit">❌ Password ভুল — নতুন password চাও</button>
 </form>
-<h2>📩 Ready message পাঠাও</h2>
-<form method="post" action="/free-accounts/{{ free_account.req_id }}/send-message" class="form">
-  <label>কোন message পাঠাবে?
-    <select name="template_id">
-      {% for m in free_account.ready_messages %}
-      <option value="{{ m.id }}">{{ m.category }} — {{ m.title }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <button type="submit">📩 Send to this user</button>
+<h2>📩 Ready message পাঠাও — ১ tap-এ</h2>
+<p class="muted">এই user-কে পাঠাবে — কোনো ID লিখতে হবে না, button চাপলেই যাবে।</p>
+{% for m in free_account.ready_messages %}
+<form method="post" action="/free-accounts/{{ free_account.req_id }}/send-message" style="display:inline">
+  <input type="hidden" name="template_id" value="{{ m.id }}">
+  <button type="submit">📩 {{ m.category }} — {{ m.title }}</button>
 </form>
+{% endfor %}
 {% endif %}
 {% if reply_form %}
 <h2>Reply · উত্তর দিন</h2>
