@@ -684,7 +684,12 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 await admin_svc.audit(session, tid, "order.approve", f"order={order.order_number}")
                 method = await session.get(PaymentMethod, order.payment_method_id) if order.payment_method_id else None
                 method_name = method.name if method else None
-                account_number = method.account_number if method else None
+                user = await session.get(User, order.user_id)
+                product = await session.get(Product, order.product_id) if order.product_id else None
+                buyer_name = (user.first_name or user.username) if user else None
+                buyer_tid = user.telegram_id if user else None
+                product_name = product.name if product else order.category
+                quantity = order.quantity
         except (ValueError, AlreadyProcessedError) as exc:
             if back:
                 return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
@@ -693,8 +698,10 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         await group_posts_svc.post_payment_success(
             bot, kind="order", ref=order_number,
             amount=order.total_amount, method_name=method_name,
-            account_number=account_number, reference=order.payment_reference,
+            reference=order.payment_reference,
             proof_path=order.payment_proof_path,
+            buyer_name=buyer_name, buyer_telegram_id=buyer_tid,
+            product_name=product_name, quantity=quantity,
         )
         if back:
             return RedirectResponse(
@@ -807,7 +814,9 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 dep, _entry = await wallet_svc.approve_deposit(session, dep_id, tid)
                 method = await session.get(PaymentMethod, dep.payment_method_id)
                 method_name = method.name if method else None
-                account_number = method.account_number if method else None
+                user = await session.get(User, dep.user_id)
+                buyer_name = (user.first_name or user.username) if user else None
+                buyer_tid = user.telegram_id if user else None
         except (ValueError, AlreadyProcessedError) as exc:
             if back:
                 return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
@@ -818,8 +827,9 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         await group_posts_svc.post_payment_success(
             bot, kind="deposit", ref=f"#{dep_id}",
             amount=dep.amount, method_name=method_name,
-            account_number=account_number, reference=dep.payment_reference,
+            reference=dep.payment_reference,
             proof_path=dep.payment_proof_path,
+            buyer_name=buyer_name, buyer_telegram_id=buyer_tid,
         )
         if back:
             return RedirectResponse(_with_param(back, "msg", f"Deposit #{dep_id} approved"), status_code=303)
@@ -894,6 +904,9 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 wd, _entry = await wallet_svc.approve_withdrawal(session, wd_id, tid)
                 method = await session.get(PaymentMethod, wd.payment_method_id)
                 method_name = method.name if method else None
+                user = await session.get(User, wd.user_id)
+                buyer_name = (user.first_name or user.username) if user else None
+                buyer_tid = user.telegram_id if user else None
         except (ValueError, AlreadyProcessedError) as exc:
             if back:
                 return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
@@ -904,6 +917,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             bot, kind="withdrawal", ref=f"#{wd_id}",
             amount=wd.amount, method_name=method_name,
             account_number=wd.account_number,
+            buyer_name=buyer_name, buyer_telegram_id=buyer_tid,
         )
         if back:
             return RedirectResponse(_with_param(back, "msg", f"Withdrawal #{wd_id} approved"), status_code=303)

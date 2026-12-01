@@ -43,35 +43,44 @@ def test_build_order_text():
         "order", "PP-20261201-123456", Decimal("1250"),
         method_name="bKash", account_number="01326630510",
         reference="AB12CD34EF", when=when,
+        buyer_name="Rahim", buyer_telegram_id=771,
+        product_name="🇺🇸 USA Play Credit", quantity=Decimal("1.0000"),
     )
-    assert "✅ Payment Successful" in text
-    assert "🧾 Order PP-20261201-123456" in text
-    assert "1,250.00 BDT" in text
-    assert "bKash" in text
-    assert "01326630510" in text
-    assert "AB12CD34EF" in text
-    assert "01 Dec 2026, 02:15 PM" in text
+    assert "🎉 New Purchase" in text
+    assert "👤 Buyer : R••• (771••••••)" in text
+    assert "🛍️ Product : 🇺🇸 USA Play Credit" in text
+    assert "📊 Qty : 1" in text
+    assert "💰 Total : 1,250.00 BDT" in text
+    assert "🔢 TrxID : AB12CD34EF" in text
+    assert "🆔 Ref ID : PP-20261201-123456" in text
+    assert "📅 Tuesday, 01 December 2026 at 02:15:00 PM" in text
+    assert "—" not in text  # missing fields are omitted, never dashed
+    assert "Method" not in text  # orders show product, not method
 
 
 def test_build_deposit_text_missing_fields():
     text = group_posts_svc.build_payment_success_text("deposit", "#3", Decimal("100"))
-    assert "🧾 Deposit #3" in text
-    assert "100.00 BDT" in text
-    assert "Method: —" in text
-    assert "Account: —" in text
-    assert "TrxID: —" in text
+    assert "💰 New Deposit" in text
+    assert "👤 User : ••• (••••••)" in text
+    assert "💰 Amount : 100.00 BDT" in text
+    assert "🆔 Ref ID : #3" in text
+    assert "—" not in text
+    assert "Method" not in text
+    assert "TrxID" not in text
 
 
 def test_build_withdrawal_text_no_trxid():
     text = group_posts_svc.build_payment_success_text(
         "withdrawal", "#5", Decimal("500"),
         method_name="bKash", account_number="01712345678",
+        buyer_name="Karim", buyer_telegram_id=772,
     )
     assert "✅ Withdrawal Approved" in text
-    assert "🧾 Withdrawal #5" in text
-    assert "500.00 BDT" in text
-    assert "bKash" in text
-    assert "01712345678" in text
+    assert "👤 User : K••• (772••••••)" in text
+    assert "💳 Method : bKash" in text
+    assert "📱 Account : 017••••••678" in text
+    assert "💰 Amount : 500.00 BDT" in text
+    assert "🆔 Ref ID : #5" in text
     assert "TrxID" not in text
 
 
@@ -92,7 +101,7 @@ async def test_post_withdrawal_text_only():
     chat_id, text = bot.sent_messages[0]
     assert chat_id == PROOF_GROUP
     assert "Withdrawal Approved" in text
-    assert "Withdrawal #5" in text
+    assert "Ref ID : #5" in text
     assert bot.sent_photos == []
 
 
@@ -105,7 +114,7 @@ async def test_post_order_text_only_no_proof():
     assert ok is True
     assert len(bot.sent_messages) == 1
     assert bot.sent_messages[0][0] == PROOF_GROUP
-    assert "Payment Successful" in bot.sent_messages[0][1]
+    assert "New Purchase" in bot.sent_messages[0][1]
     assert "PP-20261201-123456" in bot.sent_messages[0][1]
     assert bot.sent_photos == []
 
@@ -126,8 +135,8 @@ async def test_post_deposit_with_photo(tmp_path):
     assert chat_id == PROOF_GROUP
     assert isinstance(sent_photo, FSInputFile)
     assert sent_photo.path == str(photo)
-    assert "Payment Successful" in caption
-    assert "Deposit #3" in caption
+    assert "New Deposit" in caption
+    assert "Ref ID : #3" in caption
 
 
 async def test_post_missing_proof_file_falls_back_to_text(tmp_path):

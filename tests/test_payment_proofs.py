@@ -635,10 +635,13 @@ async def test_web_notify_user_on_approve_with_bot(tmp_path):
         assert fake.sent[0] == (668, f"✅ Your order {order.order_number} was approved!")
         group_chat, group_text = fake.sent[1]
         assert group_chat == -5167898134
-        assert group_text.startswith(f"✅ Payment Successful\n🧾 Order {order.order_number}")
-        assert "💰 Amount: 10.00 BDT" in group_text
-        assert "💳 Method: bKash" in group_text
-        assert "🔢 TrxID: AB12CD34" in group_text
+        assert group_text.startswith(
+            "🎉 New Purchase\n────────────────\n👤 Buyer : T••• (668••••••)")
+        assert "🛍️ Product : 100 Points" in group_text
+        assert "📊 Qty : 1" in group_text
+        assert "💰 Total : 10.00 BDT" in group_text
+        assert "🔢 TrxID : AB12CD34" in group_text
+        assert f"🆔 Ref ID : {order.order_number}" in group_text
         assert fake.sent[2] == (668, "❌ Your deposit request was rejected.")
     finally:
         await eng.dispose()

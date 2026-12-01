@@ -222,7 +222,7 @@ async def cb_admin_order_approve(callback: CallbackQuery, lang: str, session_fac
             user = await session.get(User, order.user_id)
             method = await session.get(PaymentMethod, order.payment_method_id) if order.payment_method_id else None
             method_name = method.name if method else None
-            account_number = method.account_number if method else None
+            product = await session.get(Product, order.product_id) if order.product_id else None
     except (ValidationError, AlreadyProcessedError) as exc:
         await callback.answer(str(exc), show_alert=True)
         return
@@ -231,8 +231,12 @@ async def cb_admin_order_approve(callback: CallbackQuery, lang: str, session_fac
     await group_posts_svc.post_payment_success(
         callback.bot, kind="order", ref=order.order_number,
         amount=order.total_amount, method_name=method_name,
-        account_number=account_number, reference=order.payment_reference,
+        reference=order.payment_reference,
         proof_path=order.payment_proof_path,
+        buyer_name=(user.first_name or user.username) if user else None,
+        buyer_telegram_id=user.telegram_id if user else None,
+        product_name=product.name if product else order.category,
+        quantity=order.quantity,
     )
     await callback.answer("Approved ✅")
     await cb_admin_orders(callback, lang, session_factory)
@@ -307,7 +311,6 @@ async def cb_admin_deposit_approve(callback: CallbackQuery, lang: str, session_f
             user = await session.get(User, dep.user_id)
             method = await session.get(PaymentMethod, dep.payment_method_id)
             method_name = method.name if method else None
-            account_number = method.account_number if method else None
     except (ValidationError, AlreadyProcessedError) as exc:
         await callback.answer(str(exc), show_alert=True)
         return
@@ -316,8 +319,10 @@ async def cb_admin_deposit_approve(callback: CallbackQuery, lang: str, session_f
     await group_posts_svc.post_payment_success(
         callback.bot, kind="deposit", ref=f"#{dep.id}",
         amount=dep.amount, method_name=method_name,
-        account_number=account_number, reference=dep.payment_reference,
+        reference=dep.payment_reference,
         proof_path=dep.payment_proof_path,
+        buyer_name=(user.first_name or user.username) if user else None,
+        buyer_telegram_id=user.telegram_id if user else None,
     )
     await callback.answer("Approved ✅")
     await cb_admin_deposits(callback, lang, session_factory)
@@ -396,6 +401,8 @@ async def cb_admin_withdrawal_approve(callback: CallbackQuery, lang: str, sessio
         callback.bot, kind="withdrawal", ref=f"#{wd.id}",
         amount=wd.amount, method_name=method_name,
         account_number=wd.account_number,
+        buyer_name=(user.first_name or user.username) if user else None,
+        buyer_telegram_id=user.telegram_id if user else None,
     )
     await callback.answer("Approved ✅")
     await cb_admin_withdrawals(callback, lang, session_factory)

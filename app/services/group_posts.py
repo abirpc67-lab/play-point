@@ -1,16 +1,23 @@
-"""PLAY POINT — auto-post "Payment Successful" to the Payment Proof group.
+"""PLAY POINT — auto-post payment proofs to the Payment Proof group.
 
 Owner order (voice note 30 Nov 23:17, confirmed in chat 1 Dec 08:25):
 when an order or a deposit is approved, the bot automatically posts the
-payment proof to the Payment Proof Telegram group — amount, payment
-method, account number, TrxID and time, plus the payment screenshot
-when one exists. Withdrawals are posted too (user order 1 Dec 12:41):
-amount, method, the customer's account number and time — no TrxID
-and no photo, because a withdrawal has neither.
+payment proof to the Payment Proof Telegram group. Withdrawals are
+posted too (user order 1 Dec 12:41).
+
+Style (user order 1 Dec 13:54, with his Satu Digital screenshot):
+the Satu Digital "New Purchase" format — header, separator, masked
+buyer, product, quantity, total, ref ID, separator, full date/time.
+Fields that are missing are OMITTED, never shown as "—" (the old
+style's "Method: — / Account: — / TrxID: —" lines are gone). A proof
+screenshot, when one exists, is sent as the photo with the text as
+caption; otherwise text-only.
 
 Best-effort by design: a failed group post must never break the approval
 itself — errors are logged and swallowed, and the function reports
-success/failure to the caller.
+success/failure to the caller. Sends retry once (the 1 Dec 12:25
+deposit approval produced no post and Render's logs for that window
+are gone, so a transient failure could never be diagnosed).
 """
 from __future__ import annotations
 
@@ -37,10 +44,52 @@ def payment_proof_group_id() -> int:
     return get_settings().payment_proof_chat_id
 
 
+SEP = "────────────────"
+
+
 def dhaka_now_str(when: datetime | None = None) -> str:
-    """'01 Dec 2026, 02:15 PM' in Asia/Dhaka."""
+    """'01 Dec 2026, 02:15 PM' in Asia/Dhaka (short form, kept for logs)."""
     moment = when.astimezone(DHAKA) if when is not None else datetime.now(DHAKA)
     return moment.strftime("%d %b %Y, %I:%M %p")
+
+
+def dhaka_long_str(when: datetime | None = None) -> str:
+    """'Tuesday, 01 December 2026 at 02:15:00 PM' in Asia/Dhaka —
+    the Satu Digital purchase-post date format."""
+    moment = when.astimezone(DHAKA) if when is not None else datetime.now(DHAKA)
+    return moment.strftime("%A, %d %B %Y at %I:%M:%S %p")
+
+
+def mask_buyer(name: str | None, telegram_id: int | None) -> str:
+    """'R••• (771••••••)' — Satu Digital style: first letter of the
+    name + dots, Telegram ID first 3 digits + dots. Never leaks the
+    full name or ID in the public proof group."""
+    initial = (name or "").strip()[:1]
+    tid = str(telegram_id) if telegram_id else ""
+    masked_id = (tid[:3] + "••••••") if len(tid) > 3 else (tid + "••••••" if tid else "••••••")
+    if initial:
+        return f"{initial}••• ({masked_id})"
+    return f"••• ({masked_id})"
+
+
+def mask_payout_account(number: str | None) -> str:
+    """'013••••••510' — first 3 + dots + last 3 (withdrawal payout)."""
+    s = str(number or "").strip()
+    if not s:
+        return "—"
+    if len(s) <= 6:
+        return s + "••••••"
+    return s[:3] + "••••••" + s[-3:]
+
+
+def _qty_str(quantity) -> str:
+    """'1' for Decimal('1.0000') / '1.0000' / 1, '1.5' for '1.5000'."""
+    if quantity is None:
+        return ""
+    try:
+        return format(Decimal(str(quantity)), "f").rstrip("0").rstrip(".") or "0"
+    except Exception:  # noqa: BLE001 — fall back to plain str
+        return str(quantity)
 
 
 def build_payment_success_text(
@@ -51,25 +100,38 @@ def build_payment_success_text(
     account_number: str | None = None,
     reference: str | None = None,
     when: datetime | None = None,
+    buyer_name: str | None = None,
+    buyer_telegram_id: int | None = None,
+    product_name: str | None = None,
+    quantity=None,
 ) -> str:
-    """Caption for the group post. ``kind`` is 'order', 'deposit' or
-    'withdrawal' — withdrawals have no TrxID, so that line is omitted."""
-    if kind == "withdrawal":
-        header = "✅ Withdrawal Approved"
-        title = f"🧾 Withdrawal {ref}"
+    """Caption for the group post, Satu Digital "New Purchase" style.
+
+    ``kind`` is 'order', 'deposit' or 'withdrawal'. Missing fields are
+    omitted entirely — no "—" placeholder lines. Orders show product +
+    quantity; deposits show method + TrxID; withdrawals show method +
+    masked payout account and no TrxID.
+    """
+    if kind == "order":
+        header, who = "🎉 New Purchase", "Buyer"
+    elif kind == "deposit":
+        header, who = "💰 New Deposit", "User"
     else:
-        header = "✅ Payment Successful"
-        title = f"🧾 Order {ref}" if kind == "order" else f"🧾 Deposit {ref}"
-    lines = [
-        header,
-        title,
-        f"💰 Amount: {money_str(amount)} BDT",
-        f"💳 Method: {method_name or '—'}",
-        f"📱 Account: {account_number or '—'}",
-    ]
-    if kind != "withdrawal":
-        lines.append(f"🔢 TrxID: {reference or '—'}")
-    lines.append(f"🕐 Time: {dhaka_now_str(when)}")
+        header, who = "✅ Withdrawal Approved", "User"
+    lines = [header, SEP, f"👤 {who} : {mask_buyer(buyer_name, buyer_telegram_id)}"]
+    if kind == "order" and product_name:
+        lines.append(f"🛍️ Product : {product_name}")
+    if kind == "order" and quantity is not None:
+        lines.append(f"📊 Qty : {_qty_str(quantity)}")
+    if kind in ("deposit", "withdrawal") and method_name:
+        lines.append(f"💳 Method : {method_name}")
+    if kind == "withdrawal" and account_number:
+        lines.append(f"📱 Account : {mask_payout_account(account_number)}")
+    lines.append(f"💰 {'Total' if kind == 'order' else 'Amount'} : {money_str(amount)} BDT")
+    if kind != "withdrawal" and reference:
+        lines.append(f"🔢 TrxID : {reference}")
+    lines.append(f"🆔 Ref ID : {ref}")
+    lines += [SEP, f"📅 {dhaka_long_str(when)}"]
     return "\n".join(lines)
 
 
@@ -100,6 +162,10 @@ async def post_payment_success(
     reference: str | None = None,
     proof_path: str | None = None,
     when: datetime | None = None,
+    buyer_name: str | None = None,
+    buyer_telegram_id: int | None = None,
+    product_name: str | None = None,
+    quantity=None,
 ) -> bool:
     """Post the payment proof to the Payment Proof group.
 
@@ -119,7 +185,8 @@ async def post_payment_success(
     try:
         chat_id = payment_proof_group_id()
         text = build_payment_success_text(
-            kind, ref, amount, method_name, account_number, reference, when
+            kind, ref, amount, method_name, account_number, reference, when,
+            buyer_name, buyer_telegram_id, product_name, quantity,
         )
         photo = _resolve_proof_file(proof_path)
         for attempt in (1, 2):
