@@ -47,6 +47,7 @@ from app.models import (
 )
 from app.security import AlreadyProcessedError, ValidationError
 from app.services import admin as admin_svc
+from app.services import group_posts as group_posts_svc
 from app.services import orders as orders_svc
 from app.services import payments as payments_svc
 from app.services import products as products_svc
@@ -548,11 +549,20 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             async with session_factory() as session:
                 order = await orders_svc.set_order_status(session, order_id_int, "approved", tid, note="Approved via web dashboard")
                 await admin_svc.audit(session, tid, "order.approve", f"order={order.order_number}")
+                method = await session.get(PaymentMethod, order.payment_method_id) if order.payment_method_id else None
+                method_name = method.name if method else None
+                account_number = method.account_number if method else None
         except (ValueError, AlreadyProcessedError) as exc:
             if back:
                 return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await order_detail(request, order_id, error=str(exc))
         await _notify_user(order.user_id, f"✅ Your order {order_number} was approved!")
+        await group_posts_svc.post_payment_success(
+            bot, kind="order", ref=order_number,
+            amount=order.total_amount, method_name=method_name,
+            account_number=account_number, reference=order.payment_reference,
+            proof_path=order.payment_proof_path,
+        )
         if back:
             return RedirectResponse(
                 _with_param(back, "msg", f"Order {order_number} approved"), status_code=303)
@@ -662,6 +672,9 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         try:
             async with session_factory() as session:
                 dep, _entry = await wallet_svc.approve_deposit(session, dep_id, tid)
+                method = await session.get(PaymentMethod, dep.payment_method_id)
+                method_name = method.name if method else None
+                account_number = method.account_number if method else None
         except (ValueError, AlreadyProcessedError) as exc:
             if back:
                 return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
@@ -669,6 +682,12 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         await _notify_user(
             dep.user_id,
             f"✅ Your deposit of {money_str(dep.amount)} BDT was approved and credited!")
+        await group_posts_svc.post_payment_success(
+            bot, kind="deposit", ref=f"#{dep_id}",
+            amount=dep.amount, method_name=method_name,
+            account_number=account_number, reference=dep.payment_reference,
+            proof_path=dep.payment_proof_path,
+        )
         if back:
             return RedirectResponse(_with_param(back, "msg", f"Deposit #{dep_id} approved"), status_code=303)
         return RedirectResponse(

@@ -81,6 +81,20 @@ class Settings:
                 out.append(int(part))
         return out
 
+    @property
+    def payment_proof_chat_id(self) -> int:
+        """Payment Proof group chat ID (PAYMENT_PROOF_CHAT_ID).
+
+        Approved orders/deposits are auto-posted there. Defaults to the
+        first force-join group (the Payment Proof group) when the env var
+        is unset, else -5167898134."""
+        raw = os.getenv("PAYMENT_PROOF_CHAT_ID", "").strip()
+        if raw.lstrip("-").isdigit():
+            return int(raw)
+        if self.force_join_chat_ids:
+            return self.force_join_chat_ids[0]
+        return -5167898134
+
     def __repr__(self) -> str:  # never leak the token in logs
         token = "***SET***" if self.bot_token else "***MISSING***"
         return (

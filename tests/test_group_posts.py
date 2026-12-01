@@ -1,0 +1,139 @@
+"""Auto-post "Payment Successful" to the Payment Proof group on approval
+(owner order: voice note 30 Nov 23:17, confirmed in chat 1 Dec 08:25).
+
+Covers: the post text (order + deposit, Dhaka time, missing fields),
+photo-with-caption when a proof exists, text-only fallback, and the
+best-effort rule — a failed send never raises.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
+
+import pytest
+from aiogram.types import FSInputFile
+
+from app.services import group_posts as group_posts_svc
+
+PROOF_GROUP = -5167898134  # PLAY POINT | Payment Proof (fallback default)
+
+
+class FakeBot:
+    def __init__(self, fail: bool = False):
+        self.fail = fail
+        self.sent_messages: list = []
+        self.sent_photos: list = []
+
+    async def send_message(self, chat_id, text, reply_markup=None):
+        if self.fail:
+            raise RuntimeError("telegram down")
+        self.sent_messages.append((chat_id, text))
+
+    async def send_photo(self, chat_id, photo, caption=None, reply_markup=None):
+        if self.fail:
+            raise RuntimeError("telegram down")
+        self.sent_photos.append((chat_id, photo, caption))
+
+
+# ---------------------------------------------------------------- text
+
+def test_build_order_text():
+    when = datetime(2026, 12, 1, 8, 15, tzinfo=timezone.utc)  # 14:15 Dhaka
+    text = group_posts_svc.build_payment_success_text(
+        "order", "PP-20261201-123456", Decimal("1250"),
+        method_name="bKash", account_number="01326630510",
+        reference="AB12CD34EF", when=when,
+    )
+    assert "✅ Payment Successful" in text
+    assert "🧾 Order PP-20261201-123456" in text
+    assert "1,250.00 BDT" in text
+    assert "bKash" in text
+    assert "01326630510" in text
+    assert "AB12CD34EF" in text
+    assert "01 Dec 2026, 02:15 PM" in text
+
+
+def test_build_deposit_text_missing_fields():
+    text = group_posts_svc.build_payment_success_text("deposit", "#3", Decimal("100"))
+    assert "🧾 Deposit #3" in text
+    assert "100.00 BDT" in text
+    assert "Method: —" in text
+    assert "Account: —" in text
+    assert "TrxID: —" in text
+
+
+def test_payment_proof_group_default():
+    assert group_posts_svc.payment_proof_group_id() == PROOF_GROUP
+
+
+# ---------------------------------------------------------------- posting
+
+async def test_post_order_text_only_no_proof():
+    bot = FakeBot()
+    ok = await group_posts_svc.post_payment_success(
+        bot, kind="order", ref="PP-20261201-123456", amount=Decimal("1250"),
+        method_name="Nagad", account_number="01326630510", reference="XY98ZZ76AB",
+    )
+    assert ok is True
+    assert len(bot.sent_messages) == 1
+    assert bot.sent_messages[0][0] == PROOF_GROUP
+    assert "Payment Successful" in bot.sent_messages[0][1]
+    assert "PP-20261201-123456" in bot.sent_messages[0][1]
+    assert bot.sent_photos == []
+
+
+async def test_post_deposit_with_photo(tmp_path):
+    photo = tmp_path / "deposit_3.jpg"
+    photo.write_bytes(b"fake-jpeg-bytes")
+    bot = FakeBot()
+    ok = await group_posts_svc.post_payment_success(
+        bot, kind="deposit", ref="#3", amount=Decimal("100"),
+        method_name="Nagad", account_number="01326630510",
+        reference="AB12CD34EF", proof_path=str(photo),
+    )
+    assert ok is True
+    assert bot.sent_messages == []
+    assert len(bot.sent_photos) == 1
+    chat_id, sent_photo, caption = bot.sent_photos[0]
+    assert chat_id == PROOF_GROUP
+    assert isinstance(sent_photo, FSInputFile)
+    assert sent_photo.path == str(photo)
+    assert "Payment Successful" in caption
+    assert "Deposit #3" in caption
+
+
+async def test_post_missing_proof_file_falls_back_to_text(tmp_path):
+    bot = FakeBot()
+    ok = await group_posts_svc.post_payment_success(
+        bot, kind="deposit", ref="#9", amount=Decimal("500"),
+        proof_path=str(tmp_path / "deposit_9.jpg"),  # does not exist
+    )
+    assert ok is True
+    assert len(bot.sent_messages) == 1
+    assert bot.sent_photos == []
+
+
+async def test_post_rejects_unsafe_proof_filename():
+    bot = FakeBot()
+    ok = await group_posts_svc.post_payment_success(
+        bot, kind="order", ref="PP-1", amount=Decimal("10"),
+        proof_path="../evil.jpg",
+    )
+    assert ok is True
+    assert len(bot.sent_messages) == 1  # text-only, no photo
+    assert bot.sent_photos == []
+
+
+async def test_post_never_raises_when_telegram_down():
+    bot = FakeBot(fail=True)
+    ok = await group_posts_svc.post_payment_success(
+        bot, kind="order", ref="PP-1", amount=Decimal("10"),
+    )
+    assert ok is False
+
+
+async def test_post_no_bot_returns_false():
+    ok = await group_posts_svc.post_payment_success(
+        None, kind="order", ref="PP-1", amount=Decimal("10"),
+    )
+    assert ok is False

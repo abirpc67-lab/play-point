@@ -27,6 +27,7 @@ from app.models import (
 )
 from app.security import AlreadyProcessedError, PermissionDeniedError, ValidationError
 from app.services import admin as admin_svc
+from app.services import group_posts as group_posts_svc
 from app.services import orders as orders_svc
 from app.services import payments as payments_svc
 from app.services import products as products_svc
@@ -219,11 +220,20 @@ async def cb_admin_order_approve(callback: CallbackQuery, lang: str, session_fac
             )
             await admin_svc.audit(session, callback.from_user.id, "order.approve", f"order={order.order_number}")
             user = await session.get(User, order.user_id)
+            method = await session.get(PaymentMethod, order.payment_method_id) if order.payment_method_id else None
+            method_name = method.name if method else None
+            account_number = method.account_number if method else None
     except (ValidationError, AlreadyProcessedError) as exc:
         await callback.answer(str(exc), show_alert=True)
         return
     await _notify(callback.bot, user.telegram_id,
                   f"✅ Your order {order.order_number} was approved!")
+    await group_posts_svc.post_payment_success(
+        callback.bot, kind="order", ref=order.order_number,
+        amount=order.total_amount, method_name=method_name,
+        account_number=account_number, reference=order.payment_reference,
+        proof_path=order.payment_proof_path,
+    )
     await callback.answer("Approved ✅")
     await cb_admin_orders(callback, lang, session_factory)
 
@@ -295,11 +305,20 @@ async def cb_admin_deposit_approve(callback: CallbackQuery, lang: str, session_f
             dep, _entry = await wallet_svc.approve_deposit(session, dep_id, callback.from_user.id)
             await admin_svc.audit(session, callback.from_user.id, "deposit.approve", f"deposit={dep.id}")
             user = await session.get(User, dep.user_id)
+            method = await session.get(PaymentMethod, dep.payment_method_id)
+            method_name = method.name if method else None
+            account_number = method.account_number if method else None
     except (ValidationError, AlreadyProcessedError) as exc:
         await callback.answer(str(exc), show_alert=True)
         return
     await _notify(callback.bot, user.telegram_id,
                   f"✅ Your deposit of {money_str(dep.amount)} BDT was approved and credited!")
+    await group_posts_svc.post_payment_success(
+        callback.bot, kind="deposit", ref=f"#{dep.id}",
+        amount=dep.amount, method_name=method_name,
+        account_number=account_number, reference=dep.payment_reference,
+        proof_path=dep.payment_proof_path,
+    )
     await callback.answer("Approved ✅")
     await cb_admin_deposits(callback, lang, session_factory)
 

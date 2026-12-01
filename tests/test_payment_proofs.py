@@ -615,7 +615,8 @@ async def _web_client_with_bot(tmp_path, bot):
 
 
 async def test_web_notify_user_on_approve_with_bot(tmp_path):
-    """Web approve notifies the user on Telegram, like /admin does."""
+    """Web approve notifies the user on Telegram, like /admin does — and
+    auto-posts the payment proof to the Payment Proof group."""
     fake = _FakeBot()
     client, factory, eng = await _web_client_with_bot(tmp_path, fake)
     try:
@@ -630,10 +631,15 @@ async def test_web_notify_user_on_approve_with_bot(tmp_path):
         assert resp.status_code == 303
         resp = client.post(f"/deposits/{dep.id}/reject", follow_redirects=False)
         assert resp.status_code == 303
-        assert fake.sent == [
-            (668, f"✅ Your order {order.order_number} was approved!"),
-            (668, "❌ Your deposit request was rejected."),
-        ]
+        assert len(fake.sent) == 3
+        assert fake.sent[0] == (668, f"✅ Your order {order.order_number} was approved!")
+        group_chat, group_text = fake.sent[1]
+        assert group_chat == -5167898134
+        assert group_text.startswith(f"✅ Payment Successful\n🧾 Order {order.order_number}")
+        assert "💰 Amount: 10.00 BDT" in group_text
+        assert "💳 Method: bKash" in group_text
+        assert "🔢 TrxID: AB12CD34" in group_text
+        assert fake.sent[2] == (668, "❌ Your deposit request was rejected.")
     finally:
         await eng.dispose()
 
