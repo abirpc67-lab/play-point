@@ -227,7 +227,7 @@ async def cb_free_pp_confirm(
         f"🔑 Password: {req.password}"
     )
     await notify_admins(
-        callback.bot, admin_text,
+        callback.bot, admin_text, session_factory=session_factory,
         reply_markup=admin_request_keyboard("fa", req.id),
     )
 
@@ -305,6 +305,7 @@ async def _submit_code(message: Message, req_id: int, code: str, lang: str,
           telegram_id=user.telegram_id if user else "-",
           type_label=type_label, code=code),
         reply_markup=admin_request_keyboard("fa", req.id),
+        session_factory=session_factory,
     )
 
 
@@ -370,4 +371,5 @@ async def msg_free_pp_new_password(message: Message, lang: str, session_factory,
           telegram_id=user.telegram_id if user else "-",
           password=password),
         reply_markup=admin_request_keyboard("fa", req.id),
+        session_factory=session_factory,
     )

@@ -171,6 +171,20 @@ async def audit(session, user_id: int | None, action: str, details: str = "") ->
     await session.commit()
 
 
+async def admin_telegram_ids(session) -> set[int]:
+    """Every Telegram ID that must get admin notifications: the env
+    ADMIN_IDS plus every admin in the admins table. Owner order 1 Dec
+    2026 — a new order must notify him AND the other admin (Faihan).
+    Previously notify_admins only used the env list, so Faihan (Super
+    Admin in the DB since 30 Nov) got nothing."""
+    ids = set(get_settings().admin_ids)
+    rows = (await session.execute(
+        select(User.telegram_id).join(Admin, Admin.user_id == User.id)
+    )).scalars().all()
+    ids.update(rows)
+    return ids
+
+
 async def get_setting(session, key: str, default: str = "") -> str:
     result = await session.execute(
         select(SystemSetting).where(SystemSetting.key == key)

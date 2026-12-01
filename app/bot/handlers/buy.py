@@ -308,6 +308,7 @@ async def cb_buy_confirm(
     )
     await notify_admins_with_photo(
         callback.bot, proofs_svc.proof_dir() / proof_name, admin_text,
+        session_factory=session_factory,
         reply_markup=admin_order_keyboard(
             order.id,
             dm_url=user_dm_url(db_user.username, db_user.telegram_id),

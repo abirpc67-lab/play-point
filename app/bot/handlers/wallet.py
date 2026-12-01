@@ -304,6 +304,7 @@ async def deposit_screenshot(
     await notify_admins_with_photo(
         message.bot, proofs_svc.proof_dir() / proof_name, admin_text,
         reply_markup=admin_request_keyboard("dep", deposit.id),
+        session_factory=session_factory,
     )
 
 
@@ -352,7 +353,7 @@ async def _create_withdrawal(session_factory, db_user, method_id, amount, accoun
     return withdrawal, method
 
 
-async def _announce_withdrawal(bot, db_user, withdrawal, method, account):
+async def _announce_withdrawal(bot, db_user, withdrawal, method, account, session_factory=None):
     """Admin DM for a new withdrawal — user, amount, method and the FULL
     account number (they need it to send the money), with Approve/Reject."""
     name = db_user.first_name or db_user.username or "-"
@@ -365,7 +366,7 @@ async def _announce_withdrawal(bot, db_user, withdrawal, method, account):
         "📌 Status: Pending"
     )
     await notify_admins(
-        bot, admin_text,
+        bot, admin_text, session_factory=session_factory,
         reply_markup=admin_request_keyboard("wd", withdrawal.id),
     )
 
@@ -452,7 +453,7 @@ async def withdraw_account(
             )
     except Exception:
         pass
-    await _announce_withdrawal(message.bot, db_user, withdrawal, method, account)
+    await _announce_withdrawal(message.bot, db_user, withdrawal, method, account, session_factory)
 
 
 @router.callback_query(F.data == "wd:confirm_saved", StateFilter(WithdrawStates.confirm_saved))
@@ -499,7 +500,7 @@ async def cb_withdraw_confirm_saved(
           amount=money_str(withdrawal.amount), account=saved.account_number),
         home_keyboard(lang),
     )
-    await _announce_withdrawal(callback.bot, db_user, withdrawal, method, saved.account_number)
+    await _announce_withdrawal(callback.bot, db_user, withdrawal, method, saved.account_number, session_factory)
 
 
 @router.callback_query(F.data == "wd:change_number", StateFilter(WithdrawStates.confirm_saved))

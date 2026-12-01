@@ -315,7 +315,7 @@ async def sell_custom_amount(
         f"🆔 {db_user.telegram_id}\n"
         f"🔢 Amount: {quantity} {unit}"
     )
-    await notify_admins(message.bot, admin_text)
+    await notify_admins(message.bot, admin_text, session_factory=session_factory)
     await state.clear()
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
@@ -388,7 +388,7 @@ async def cb_sell_confirm(
         "📌 Status: Pending"
     )
     await notify_admins(
-        callback.bot, admin_text,
+        callback.bot, admin_text, session_factory=session_factory,
         reply_markup=admin_order_keyboard(
             order.id,
             dm_url=user_dm_url(db_user.username, db_user.telegram_id),

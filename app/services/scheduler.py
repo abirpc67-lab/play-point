@@ -191,8 +191,18 @@ async def pileup_alert_text(session) -> str | None:
     )
 
 
-async def _send_admins(bot, settings, text: str) -> None:
-    for tid in sorted(settings.admin_ids):
+async def _send_admins(bot, settings, text: str, session=None) -> None:
+    """DM the daily report / pile-up alert to every admin — env
+    ADMIN_IDS plus the admins table (owner order 1 Dec 2026)."""
+    if session is not None:
+        try:
+            ids = await admin_svc.admin_telegram_ids(session)
+        except Exception as exc:  # noqa: BLE001 - fall back to env ids
+            logger.warning("scheduler: admin ids lookup failed: %s", exc)
+            ids = set(settings.admin_ids)
+    else:
+        ids = set(settings.admin_ids)
+    for tid in sorted(ids):
         try:
             await bot.send_message(tid, text)
         except Exception as exc:  # noqa: BLE001 - best effort, never crash
@@ -291,7 +301,7 @@ async def tick_once(bot, session_factory, settings, now: datetime | None = None)
         # #15 daily report — 07:00 or later, once per day.
         last_report = await admin_svc.get_setting(session, "scheduler_last_daily_report", "")
         if last_report != today and now.hour >= 7:
-            await _send_admins(bot, settings, await daily_report_text(session))
+            await _send_admins(bot, settings, await daily_report_text(session), session)
             await admin_svc.set_setting(session, "scheduler_last_daily_report", today)
             ran.append("daily_report")
         # #33 daily deal post — 21:00 or later, once per day.
@@ -321,7 +331,7 @@ async def tick_once(bot, session_factory, settings, now: datetime | None = None)
         if alert_due:
             text = await pileup_alert_text(session)
             if text is not None:
-                await _send_admins(bot, settings, text)
+                await _send_admins(bot, settings, text, session)
                 await admin_svc.set_setting(
                     session, "scheduler_last_pileup_alert", utcnow().isoformat())
                 ran.append("pileup_alert")

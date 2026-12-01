@@ -54,10 +54,29 @@ async def ask_user_for_new_password(bot, user, req) -> None:
         pass
 
 
-async def notify_admins(bot, text: str, reply_markup: InlineKeyboardMarkup | None = None) -> None:
+async def _notify_admin_ids(session_factory=None) -> set[int]:
+    """Who gets admin DMs: the env ADMIN_IDS plus every admin in the
+    admins table (owner order 1 Dec 2026 — Faihan must get order DMs
+    too). Without a session_factory, falls back to the env list only.
+    Any failure here falls back to the env list — a notification must
+    never break the order that triggered it."""
+    ids = set(get_settings().admin_ids)
+    if session_factory is None:
+        return ids
+    try:
+        from app.services import admin as admin_svc  # noqa: PLC0415 — lazy, avoids a cycle
+        async with session_factory() as session:
+            ids |= await admin_svc.admin_telegram_ids(session)
+    except Exception:
+        pass
+    return ids
+
+
+async def notify_admins(bot, text: str, reply_markup: InlineKeyboardMarkup | None = None,
+                        session_factory=None) -> None:
     """DM every admin. A notification failure is swallowed — it must never
     break the order that triggered it."""
-    for admin_id in get_settings().admin_ids:
+    for admin_id in await _notify_admin_ids(session_factory):
         try:
             if reply_markup is None:
                 await bot.send_message(admin_id, text)
@@ -69,6 +88,7 @@ async def notify_admins(bot, text: str, reply_markup: InlineKeyboardMarkup | Non
 
 async def notify_admins_with_photo(
     bot, photo_path, caption: str, reply_markup: InlineKeyboardMarkup | None = None,
+    session_factory=None,
 ) -> None:
     """DM every admin the payment screenshot + caption. Falls back to a
     plain text DM when the photo cannot be sent (missing file, or a bot
@@ -76,7 +96,7 @@ async def notify_admins_with_photo(
     break the order that triggered it."""
     from aiogram.types import FSInputFile  # noqa: PLC0415
 
-    for admin_id in get_settings().admin_ids:
+    for admin_id in await _notify_admin_ids(session_factory):
         try:
             await bot.send_photo(
                 admin_id, FSInputFile(str(photo_path)),
