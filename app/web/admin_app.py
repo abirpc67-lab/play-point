@@ -80,6 +80,29 @@ TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 logger = logging.getLogger(__name__)
 
+
+def _static_version() -> str:
+    """Content hash of the dashboard's static files, used as a
+    cache-busting query param (?v=...) on /static/app.js + style.css.
+
+    Root cause of the 2 Dec 2026 toggle bug: the files are served with
+    no Cache-Control, so a browser that cached the pre-toggle app.js
+    kept running stale JS against new HTML — the button existed but
+    toggleLang() was undefined, the click threw, `return false` never
+    ran and the URL just gained '#'. Hashing the content means every
+    deploy (any static change) forces a fresh download."""
+    import hashlib  # noqa: PLC0415
+
+    h = hashlib.sha1()
+    for name in ("app.js", "style.css"):
+        p = Path(__file__).parent / "static" / name
+        if p.exists():
+            h.update(p.read_bytes())
+    return h.hexdigest()[:8]
+
+
+STATIC_VERSION = _static_version()
+
 MODULES = [
     ("Overview", "/", "🏠"),
     ("Users", "/users", "👥"),
@@ -199,7 +222,10 @@ async def _duplicate_refs(session) -> set[str]:
 
 
 def _table(title: str, columns: list[tuple[str, str]], rows: list[dict]) -> dict:
-    return {"title": title, "columns": columns, "rows": rows}
+    return {"title": title, "columns": columns, "rows": rows,
+            # List pages with a date column get the Dhaka-time note
+            # (owner order 2 Dec 2026 — dates must say which zone).
+            "show_time_note": any(k in ("created", "when") for k, _ in columns)}
 
 
 def _safe_next(next_url: str) -> str:
@@ -298,6 +324,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         ctx.setdefault("msg", request.query_params.get("msg", ""))
         ctx.setdefault("error", request.query_params.get("error", ""))
         ctx.setdefault("modules", MODULES)
+        ctx.setdefault("static_version", STATIC_VERSION)
         ctx.setdefault("admin_tid", request.session.get("admin_tid"))
         return TEMPLATES.TemplateResponse(request, template, ctx, status_code=status_code)
 
@@ -864,15 +891,15 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                       user_profile=user,
                       sub_tables=[
                           _table("Recent orders", [("order_number", "Order"), ("kind", "Kind"),
-                                                   ("status", "Status"), ("total_amount", "Total")],
+                                                   ("status", "Status"), ("total_amount", "Total BDT")],
                                  [{"order_number": o.order_number, "kind": o.kind,
-                                   "status": o.status, "total_amount": money_str(o.total_amount),
+                                   "status": o.status, "total_amount": f"{money_str(o.total_amount)} BDT",
                                    "url": f"/orders/{o.id}"} for o in orders]),
                           _table("Wallet transactions", [("transaction_id", "Transaction"), ("kind", "Kind"),
-                                                         ("amount", "Amount"), ("status", "Status"),
+                                                         ("amount", "Amount BDT"), ("status", "Status"),
                                                          ("created", "Created")],
                                  [{"transaction_id": t.transaction_id, "kind": t.kind,
-                                   "amount": money_str(t.amount), "status": t.status,
+                                   "amount": f"{money_str(t.amount)} BDT", "status": t.status,
                                    "created": _fmt(t.created_at)} for t in txns]),
                           _table("Deposits", [("id", "ID"), ("amount", "Amount BDT"),
                                               ("reference", "Reference"), ("status", "Status"),
@@ -1188,14 +1215,14 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             ("Kind", order.kind), ("Category", order.category or "—"),
             ("Payment method", method.name if method else "—"),
             ("Quantity", str(order.quantity)),
-            ("Unit price", money_str(order.unit_price) if order.unit_price is not None else "—"),
+            ("Unit price", f"{money_str(order.unit_price)} BDT" if order.unit_price is not None else "—"),
             ("Total", f"{money_str(order.total_amount)} BDT"),
             ("Payout", f"{money_str(order.payout_amount)} BDT" if order.payout_amount is not None else "—"),
             ("Status", _status_text(order.status)),
             ("🔢 GPA Order ID" if is_coupon else "Payment ref", order.payment_reference or "—"),
-            ("⚠️ Already used?",
-             "Yes — this ID was already used on another record, check before approving."
-             if order.payment_reference in dup_refs else "No — first time"),
+            ("⚠️ Duplicate TrxID?",
+             "Yes — already used on another record, check before approving."
+             if order.payment_reference in dup_refs else "No — not used before"),
             ("📷 Order screenshot" if is_coupon else "Payment proof",
              "📷 attached — see below" if order.payment_proof_path else "—"),
             ("Admin note", order.admin_note or "—"),
@@ -1234,9 +1261,9 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                                    "created": _fmt(h.created_at)} for h in history]),
                           _table(f"Other orders by this user · @{user.username or user.telegram_id}",
                                  [("order_number", "Order"), ("kind", "Kind"),
-                                  ("status", "Status"), ("total_amount", "Total")],
+                                  ("status", "Status"), ("total_amount", "Total BDT")],
                                  [{"order_number": o.order_number, "kind": o.kind,
-                                   "status": o.status, "total_amount": money_str(o.total_amount),
+                                   "status": o.status, "total_amount": f"{money_str(o.total_amount)} BDT",
                                    "url": f"/orders/{o.id}"} for o in others]),
                       ])
 
@@ -1409,9 +1436,9 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                   ("Method", method.name if method else "—"),
                   ("Amount", f"{money_str(dep.amount)} BDT"),
                   ("🔢 TrxID", dep.payment_reference or "—"),
-                  ("⚠️ Already used?",
-                   "Yes — this ID was already used on another record, check before approving."
-                   if dep.payment_reference in dup_refs else "No — first time"),
+                  ("⚠️ Duplicate TrxID?",
+                   "Yes — already used on another record, check before approving."
+                   if dep.payment_reference in dup_refs else "No — not used before"),
                   ("Payment proof", "📷 attached — see below" if dep.payment_proof_path else "—"),
                   ("Status", _status_text(dep.status)), ("Created", _fmt(dep.created_at))]
         if dep.status == "pending":
@@ -1578,12 +1605,21 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         if wd.reviewed_by:
             fields += [("Reviewed by", str(wd.reviewed_by)),
                        ("Reviewed at", _fmt(wd.reviewed_at))]
+        if wd.status == "rejected" and wd.review_note:
+            # Rejection reason (owner order 2 Dec 2026): the admin types
+            # it when rejecting (dashboard form or bot), so a rejected
+            # withdrawal is never a mystery.
+            fields.append(("Rejection reason", wd.review_note))
         actions = [("👤 User profile", f"/users/{wd.user_id}", False),
                    ("📩 Send ready message", f"/ready-messages?to={user.telegram_id}", False)]
-        actions += [("Approve", f"/withdrawals/{wd.id}/approve", True),
-                    ("Reject", f"/withdrawals/{wd.id}/reject", True)] if wd.status == "pending" else []
+        reject_form = None
+        if wd.status == "pending":
+            # Approve stays a 1-tap button; Reject lives in its own form
+            # below so the admin can add the reason with it.
+            actions += [("Approve", f"/withdrawals/{wd.id}/approve", True)]
+            reject_form = {"action": f"/withdrawals/{wd.id}/reject"}
         return render(request, "detail.html", title=f"Withdrawal #{wd.id}", fields=fields, actions=actions,
-                      error=error)
+                      reject_form=reject_form, error=error)
 
     @app.post("/withdrawals/{wd_id}/approve")
     async def withdrawal_approve(request: Request, wd_id: int, next: str = Form("")):
@@ -1623,17 +1659,21 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             status_code=303)
 
     @app.post("/withdrawals/{wd_id}/reject")
-    async def withdrawal_reject(request: Request, wd_id: int, next: str = Form("")):
+    async def withdrawal_reject(request: Request, wd_id: int, next: str = Form(""),
+                                reason: str = Form("")):
         tid = await require_perm(request, "finance.approve")
         back = _safe_next(next)
         try:
             async with session_factory() as session:
-                wd = await wallet_svc.reject_withdrawal(session, wd_id, tid)
+                wd = await wallet_svc.reject_withdrawal(session, wd_id, tid, note=reason.strip())
         except (ValueError, AlreadyProcessedError) as exc:
             if back:
                 return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await withdrawal_detail(request, wd_id, error=str(exc))
-        await _notify_user(wd.user_id, "❌ Your withdrawal request was rejected.")
+        dm = "❌ Your withdrawal request was rejected."
+        if reason.strip():
+            dm += f" Reason: {reason.strip()}"
+        await _notify_user(wd.user_id, dm)
         if back:
             return RedirectResponse(_with_param(back, "msg", f"Withdrawal #{wd_id} rejected"), status_code=303)
         return RedirectResponse(
@@ -1707,7 +1747,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 f"{free_acct_svc.CODE_TYPES.get(req.code_type or 'otp', req.code_type or '')}"
                 f" → {req.code_value or '⏳ waiting…'}"
             )
-        password_display = req.password
+        password_display = free_acct_svc.display_password(req.password)
         if req.password_incorrect:
             password_display += f" ❌ WRONG (attempts: {req.password_attempts})"
         fields = [("ID", f"FA-{req.id}"), ("User", _user_label(user)),

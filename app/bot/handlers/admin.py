@@ -54,6 +54,13 @@ class AdminMethodStates(StatesGroup):
     instructions = State()
 
 
+class AdminWithdrawalStates(StatesGroup):
+    """Rejecting a withdrawal asks the admin for the reason first
+    (owner order 2 Dec 2026) — the reason shows on the dashboard detail
+    and is told to the user, so a rejection is never a mystery."""
+    reason = State()
+
+
 async def _check_admin(callback_or_msg, session_factory, permission: str | None = None) -> bool:
     """Return True when the sender is an admin (and has the permission)."""
     telegram_id = callback_or_msg.from_user.id
@@ -384,7 +391,7 @@ async def cb_admin_free_account_view(callback: CallbackQuery, lang: str, session
             f"👤 @{user.username or user.telegram_id} ({user.telegram_id})\n"
             f"🌍 Country: {product.name if product else '—'}\n"
             f"📧 Email: {req.email}\n"
-            f"🔑 Password: {req.password}"
+            f"🔑 Password: {free_acct_svc.display_password(req.password)}"
             f"{' ❌ WRONG' if req.password_incorrect else ''}"
             f"{f' (attempts: {req.password_attempts})' if req.password_attempts else ''}\n"
             f"🔐 Code: {req.code_type or '—'}"
@@ -522,7 +529,9 @@ async def cb_admin_withdrawal_view(callback: CallbackQuery, lang: str, session_f
             f"👤 User: {(user.first_name or user.username) if user else '-'} (@{user.username if user else '-'})\n"
             f"💰 {money_str(wd.amount)} BDT\n"
             f"💳 Method: {method.name if method else '-'}\n"
-            f"🔢 Account: {wd.account_number or '-'}\n📌 {status_label(wd.status, lang)}")
+            f"🔢 Account: {wd.account_number or '-'}\n"
+            f"{f'📝 Reason: {wd.review_note}\n' if wd.review_note else ''}"
+            f"📌 {status_label(wd.status, lang)}")
     await answer_or_edit(callback, text, admin_request_keyboard("wd", wd.id))
 
 
@@ -560,21 +569,87 @@ async def cb_admin_withdrawal_approve(callback: CallbackQuery, lang: str, sessio
 
 
 @router.callback_query(F.data.startswith("admin:wd:reject:"))
-async def cb_admin_withdrawal_reject(callback: CallbackQuery, lang: str, session_factory):
+async def cb_admin_withdrawal_reject(callback: CallbackQuery, lang: str, session_factory,
+                                     state: FSMContext):
     if not await _check_admin(callback, session_factory, "finance.approve"):
         await _deny(callback, lang)
         return
     wd_id = int(callback.data.split(":")[3])
+    # Ask for the rejection reason first — it is stored on the request,
+    # shown on the dashboard detail, and told to the user.
+    await state.update_data(wd_id=wd_id)
+    await state.set_state(AdminWithdrawalStates.reason)
+    await answer_or_edit(
+        callback,
+        f"❌ Reject withdrawal #{wd_id}?\n\nSend the rejection reason — the user will see it.\n"
+        "Or tap below to reject without a reason.",
+        InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⏭️ No reason", callback_data=f"admin:wd:reject_noreason:{wd_id}")],
+            [InlineKeyboardButton(text="❌ Cancel", callback_data=f"admin:wd:reject_cancel:{wd_id}")],
+        ]),
+    )
+
+
+@router.callback_query(F.data.startswith("admin:wd:reject_cancel:"))
+async def cb_admin_withdrawal_reject_cancel(callback: CallbackQuery, lang: str,
+                                            session_factory, state: FSMContext):
+    await state.clear()
+    await callback.answer("Cancelled")
+    await cb_admin_withdrawals(callback, lang, session_factory)
+
+
+@router.callback_query(F.data.startswith("admin:wd:reject_noreason:"))
+async def cb_admin_withdrawal_reject_noreason(callback: CallbackQuery, lang: str,
+                                              session_factory, state: FSMContext):
+    if not await _check_admin(callback, session_factory, "finance.approve"):
+        await _deny(callback, lang)
+        return
+    await state.clear()
+    wd_id = int(callback.data.split(":")[3])
+    await _finish_withdrawal_reject(callback, wd_id, "", session_factory, lang)
+
+
+@router.message(StateFilter(AdminWithdrawalStates.reason))
+async def msg_admin_withdrawal_reject_reason(message: Message, session_factory,
+                                             state: FSMContext):
+    data = await state.get_data()
+    wd_id = data.get("wd_id")
+    reason = (message.text or "").strip()
+    await state.clear()
+    if not wd_id:
+        return
+    if not await _check_admin(message, session_factory, "finance.approve"):
+        await _deny(message)
+        return
+    await _finish_withdrawal_reject(message, wd_id, reason, session_factory, "en")
+
+
+async def _finish_withdrawal_reject(target, wd_id: int, reason: str,
+                                    session_factory, lang: str) -> None:
+    """Shared tail of the bot withdrawal-reject paths (typed reason or
+    no reason): reject with the note, tell the user (with the reason),
+    refresh the pending list."""
+    is_callback = isinstance(target, CallbackQuery)
+    admin_tid = target.from_user.id
     try:
         async with session_factory() as session:
-            wd = await wallet_svc.reject_withdrawal(session, wd_id, callback.from_user.id)
+            wd = await wallet_svc.reject_withdrawal(session, wd_id, admin_tid, note=reason)
             user = await session.get(User, wd.user_id)
     except (ValidationError, AlreadyProcessedError) as exc:
-        await callback.answer(str(exc), show_alert=True)
+        if is_callback:
+            await target.answer(str(exc), show_alert=True)
+        else:
+            await target.answer(f"❌ {exc}")
         return
-    await _notify(callback.bot, user.telegram_id, "❌ Your withdrawal request was rejected.")
-    await callback.answer("Rejected")
-    await cb_admin_withdrawals(callback, lang, session_factory)
+    dm = "❌ Your withdrawal request was rejected."
+    if reason:
+        dm += f" Reason: {reason}"
+    await _notify(target.bot, user.telegram_id, dm)
+    if is_callback:
+        await target.answer("Rejected")
+        await cb_admin_withdrawals(target, lang, session_factory)
+    else:
+        await target.answer(f"✅ Withdrawal #{wd_id} rejected." + (f" Reason: {reason}" if reason else ""))
 
 
 # ---------------------------------------------------------------- products

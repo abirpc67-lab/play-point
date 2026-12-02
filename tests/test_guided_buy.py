@@ -53,7 +53,7 @@ async def test_buy_menu_shows_guide_first_time(session, session_factory, fake_st
     assert "TrxID" in text
     labels = _button_labels(cb.message.edited[0][1])
     assert any("Got it" in label for label in labels)
-    assert any("Contact Admin" in label for label in labels)
+    assert any("Talk to Admin" in label for label in labels)
     # Flag is NOT set yet — the user only saw the guide.
     refreshed = await users_svc.get_user_by_telegram(session, 701)
     await session.refresh(refreshed)
@@ -212,7 +212,7 @@ async def test_buy_help_button_shows_help_and_admin_contact(session_factory, fak
     assert "admin" in text.lower()
     keyboard = cb.message.sent[0][1]
     buttons = [b for row in keyboard.inline_keyboard for b in row]
-    admin_btn = [b for b in buttons if "Contact Admin" in b.text]
+    admin_btn = [b for b in buttons if "Talk to Admin" in b.text]
     assert admin_btn and admin_btn[0].url
     assert "abirhasan6738" in admin_btn[0].url
     assert "reference" in admin_btn[0].url  # pre-filled step name

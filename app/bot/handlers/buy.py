@@ -143,12 +143,14 @@ async def cb_buy_category(callback: CallbackQuery, lang: str, session_factory, s
         category = await session.get(Category, category_id)
         products = await products_svc.list_products(session, kind="buy")
         priced = []
+        prices = {}
         for p in products:
             if p.category_id != category_id:
                 continue
             price = await products_svc.get_active_price(session, p.id)
             if price is not None and price.buy_price is not None:
                 priced.append(p)
+                prices[p.id] = price.buy_price
     if not priced:
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
         return
@@ -158,7 +160,7 @@ async def cb_buy_category(callback: CallbackQuery, lang: str, session_factory, s
         title += "\n" + t("buy_accounts_email_note", lang)
     title += "\n\n" + t("buy_help_package", lang)
     await answer_or_edit(
-        callback, title, package_keyboard(lang, priced, help_step="package")
+        callback, title, package_keyboard(lang, priced, help_step="package", prices=prices)
     )
 
 

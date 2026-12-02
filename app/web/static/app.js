@@ -30,6 +30,8 @@
      translation. */
   var PP_I18N = {
     "Main": "প্রধান", "Marketplace": "মার্কেটপ্লেস",
+    "Money · টাকা": "টাকা", "Catalog · ক্যাটালগ": "ক্যাটালগ",
+    "Support · সহায়তা": "সহায়তা", "Admin · প্রশাসন": "প্রশাসন",
     "Overview": "ওভারভিউ", "Users": "ইউজার", "Messages": "মেসেজ",
     "Ready Messages": "রেডি মেসেজ", "Orders": "অর্ডার",
     "Buy Orders": "Buy অর্ডার", "Sell Orders": "Sell অর্ডার",
@@ -71,7 +73,9 @@
     "Unit price": "একক মূল্য", "Quantity": "পরিমাণ",
     "Payment method": "পেমেন্ট মাধ্যম", "Telegram ID": "টেলিগ্রাম আইডি",
     "Payment ref": "পেমেন্ট রেফারেন্স", "🔢 GPA Order ID": "🔢 GPA অর্ডার আইডি",
-    "⚠️ Already used?": "⚠️ আগেই ব্যবহার হয়েছে?",
+    "⚠️ Duplicate TrxID?": "⚠️ ডুপ্লিকেট TrxID?",
+    "Rejection reason": "বাতিলের কারণ",
+    "🕐 All times shown are Dhaka time (GMT+6).": "🕐 সব সময় Dhaka time (GMT+6) অনুযায়ী দেখানো হয়।",
     "Payment proof": "পেমেন্টের প্রমাণ", "📷 Order screenshot": "📷 অর্ডারের স্ক্রিনশট",
     "Admin note": "অ্যাডমিন নোট", "🔢 TrxID": "🔢 TrxID",
     "Reviewed by": "যাচাই করেছেন", "Reviewed at": "যাচাইয়ের সময়",
@@ -116,7 +120,7 @@
     ".nav-group", ".nav-item span:not(.nav-icon):not(.nav-badge)",
     ".side-foot a", "h1", "h2", "h3", "th", "button", "a.btn", ".chip",
     ".card-label", ".qa-label", ".qa-sub", ".attention-kind",
-    ".status-name", ".badge", "td[colspan]", "label"
+    ".status-name", ".badge", "td[colspan]", "label", ".muted"
   ];
   function ppLang() {
     try { return localStorage.getItem("pp-lang") || "en"; } catch (e) { return "en"; }

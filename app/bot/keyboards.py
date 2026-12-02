@@ -10,6 +10,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from app.bot.display import status_label
 from app.i18n import t
+from app.utils import money_str
 
 
 def language_keyboard() -> InlineKeyboardMarkup:
@@ -191,10 +192,16 @@ def buy_help_keyboard(lang: str, step: str) -> InlineKeyboardMarkup:
     ])
 
 
-def package_keyboard(lang: str, products: list, help_step: str | None = None) -> InlineKeyboardMarkup:
+def package_keyboard(lang: str, products: list, help_step: str | None = None,
+                     prices: dict | None = None) -> InlineKeyboardMarkup:
+    """Buy package buttons. The price is shown on each button (owner order
+    2 Dec 2026 — the step text promises 'দাম button-এই লেখা আছে'), from
+    the product's real buy_price, never invented. ``prices`` maps
+    product id -> buy price; without it the button shows the name only."""
     rows = [
         [InlineKeyboardButton(
-            text=f"📦 {p.name}",
+            text=(f"📦 {p.name} — {money_str(prices[p.id])} BDT"
+                  if prices and p.id in prices else f"📦 {p.name}"),
             callback_data=f"buy:pkg:{p.id}",
         )]
         for p in products

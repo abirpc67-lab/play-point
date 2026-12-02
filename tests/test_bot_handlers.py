@@ -1230,7 +1230,7 @@ async def test_new_sell_order_dms_admin_with_amount_status_and_id(session, sessi
     prefill = unquote(contact[0].url)
     assert "Order ID" in prefill and "PP-" in prefill
     assert "1,750.00" in prefill and "Pending" in prefill
-    assert "Contact Admin" in contact[0].text
+    assert "Talk to Admin" in contact[0].text
     assert cb.bot.sent, "admin was not DM'd about the new order"
     chat_id, dm_text, markup = cb.bot.sent[0]
     assert "New sell order" in dm_text
@@ -1320,7 +1320,7 @@ async def test_new_buy_order_dms_admin_with_amount_status_and_id(session, sessio
     prefill = unquote(contact[0].url)
     assert "Order ID" in prefill and "PP-" in prefill
     assert "1,000.00" in prefill and "Pending" in prefill
-    assert "Contact Admin" in contact[0].text
+    assert "Talk to Admin" in contact[0].text
     assert cb.bot.sent, "admin was not DM'd about the new order"
     chat_id, dm_text, markup = cb.bot.sent[0]
     assert "New buy order" in dm_text

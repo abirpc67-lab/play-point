@@ -131,6 +131,9 @@ html[data-theme="light"] .nav-search { background: #1f2937; color: #e5e7eb; bord
 .nav-item.active .nav-badge { background: #fff; color: var(--accent-dark); }
 .side-foot { margin-top: 24px; padding: 12px 10px 0; border-top: 1px solid #1e293b; font-size: 13px; color: #9ca3af; }
 .side-foot a { color: #9ca3af; }
+/* Sidebar toggles are <button>s (not href="#" links) so a missing JS
+   handler can never change the URL to '#'. */
+.side-foot button.linklike { background: none; border: none; padding: 0; font: inherit; color: #9ca3af; cursor: pointer; }
 .side-foot .admin-id { display: block; margin-bottom: 8px; word-break: break-all; }
 .content { flex: 1; padding: 24px 28px; max-width: 1180px; min-width: 0; }
 .topbar { display: none; }

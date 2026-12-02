@@ -49,6 +49,7 @@
   </tbody>
 </table>
 </div>
+{% if show_time_note is defined and show_time_note %}<p class="muted">🕐 All times shown are Dhaka time (GMT+6).</p>{% endif %}
 {% if highlight_id is defined %}<script>document.getElementById("highlight-row")?.scrollIntoView({block: "center"});</script>{% endif %}
 {% if sub_table %}
 <h2>{{ sub_table.title }}</h2>

@@ -280,7 +280,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "✅ Request sent!\n🔢 Amount: {amount} stars\n\nThe admin will contact you soon — or tap below to message him directly.",
         "bn": "✅ আবেদন পাঠানো হয়েছে!\n🔢 পরিমাণ: {amount} স্টার\n\nঅ্যাডমিন শীঘ্রই যোগাযোগ করবেন — অথবা নিচে tap করে সরাসরি মেসেজ করুন।",
     },
-    "contact_admin": {"en": "💬 Contact Admin", "bn": "💬 অ্যাডমিনের সাথে যোগাযোগ"},
+    "contact_admin": {"en": "💬 Talk to Admin", "bn": "💬 Admin-এর সাথে কথা বলো"},
     "wallet_deposit": {"en": "⬇️ Deposit", "bn": "⬇️ ডিপোজিট"},
     "wallet_withdraw": {"en": "⬆️ Withdraw", "bn": "⬆️ উত্তোলন"},
     "admin_users": {"en": "👥 Users", "bn": "👥 ব্যবহারকারী"},

@@ -27,6 +27,24 @@ FREE_COUNTRY = "USA"
 PAID_ACCOUNT_PRICE_BDT = "50"
 
 
+def display_password(password: str | None) -> str:
+    """Admin-facing password, display only — the stored value is NEVER
+    changed here.
+
+    Bug found 2 Dec 2026 (live check): FA-3's detail showed
+    'Password:abdullah_0695' — the user typed the 'Password:' label
+    into their password message, so the stored value literally starts
+    with it. Strip one leading 'Password:' label (case-insensitive,
+    optional spaces) so the admin copies the real password. A genuinely
+    clean stored value passes through untouched."""
+    if not password:
+        return "—"
+    text = password.strip()
+    if text.lower().startswith("password:"):
+        text = text[len("password:"):].strip()
+    return text or "—"
+
+
 def is_free_country(product) -> bool:
     """True only for the USA Play Credit product."""
     return FREE_COUNTRY in (getattr(product, "name", "") or "")

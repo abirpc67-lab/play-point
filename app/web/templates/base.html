@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} — PLAY POINT Admin</title>
-<link rel="stylesheet" href="/static/style.css">
-<script src="/static/app.js" defer></script>
+<link rel="stylesheet" href="/static/style.css?v={{ static_version }}">
+<script src="/static/app.js?v={{ static_version }}" defer></script>
 </head>
 <body>
 <div class="pp-layout" data-pp-layout="smart-dark">
@@ -40,8 +40,8 @@
     <div class="side-foot">
       {% if admin_tid %}<span class="admin-id">👤 Admin: {{ admin_tid }}</span>{% endif %}
       <a href="/logout">🚪 Logout</a> ·
-      <a href="#" onclick="toggleTheme(); return false;">🌓 Theme</a> ·
-      <a href="#" id="pp-lang-toggle" onclick="toggleLang(); return false;">🌐 বাংলা</a>
+      <button type="button" class="linklike" onclick="toggleTheme()">🌓 Theme</button> ·
+      <button type="button" class="linklike" id="pp-lang-toggle" onclick="toggleLang()">🌐 বাংলা</button>
     </div>
   </aside>
   <main class="content">
