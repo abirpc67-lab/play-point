@@ -4,7 +4,7 @@ stars, blacklist, scheduled announcements, birthday wishes, low stock.
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -256,6 +256,11 @@ async def test_scheduled_announcement_posts_at_its_time(session_factory):
     await _mark_done(session_factory,
                      scheduler_last_daily_report="2026-12-01",
                      scheduler_last_birthday="2026-12-01")
+    # NOTE (2 Dec 2026): send_scheduled_announcements compares against the
+    # REAL clock (utcnow), not the tick's simulated now — so the "future"
+    # announcement must be future relative to the real clock too, or this
+    # test starts failing the day after its fixed date passes.
+    from app.utils import utcnow as _utcnow  # noqa: PLC0415
     async with session_factory() as s:
         s.add(Announcement(title="Flash sale", body="50% off today",
                            is_active=False,
@@ -263,7 +268,7 @@ async def test_scheduled_announcement_posts_at_its_time(session_factory):
                            created_by=8502501681))
         s.add(Announcement(title="Later", body="not yet",
                            is_active=False,
-                           scheduled_at=datetime(2026, 12, 1, 20, 0, tzinfo=DHAKA),
+                           scheduled_at=_utcnow() + timedelta(hours=2),
                            created_by=8502501681))
         await s.commit()
     ran = await scheduler_svc.tick_once(fake, session_factory, _settings(), _at(today, 12, 0))

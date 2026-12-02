@@ -509,7 +509,7 @@ async def test_duplicate_trxid_flagged(tmp_path):
         assert resp.status_code == 200, resp.text
         assert "⚠️ DUP" in resp.text
         resp = client.get(f"/deposits/{dep2_id}")
-        assert "Duplicate TrxID" in resp.text
+        assert "Already used?" in resp.text
         assert "already used" in resp.text
     finally:
         await eng.dispose()

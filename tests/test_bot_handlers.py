@@ -522,9 +522,13 @@ async def test_coupon_tap_goes_straight_to_confirm(session, session_factory, fak
     await sell_h.cb_sell_confirm(
         cb2, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
     )
+    # Coupon cashback (owner order 2 Dec 2026): Confirm no longer creates
+    # the order — it asks for the GPA Order ID first, and the order is
+    # created only after the GPA ID + Budget & history screenshot arrive.
     confirm_text = cb2.message.edited[0][0]
-    assert "Sell order created" in confirm_text
-    assert "Payout: 85.00 BDT" in confirm_text
+    assert "Google Play Order ID" in confirm_text
+    assert "GPA." in confirm_text
+    assert fake_state.state == sell_h.SellStates.gpa_id
 
 
 async def test_playpass_menu_no_products_shows_not_configured(session_factory, fake_state):

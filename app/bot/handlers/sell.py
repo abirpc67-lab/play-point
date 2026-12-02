@@ -6,6 +6,7 @@ Payout waits in the wallet's pending balance until an admin approves.
 from __future__ import annotations
 
 from decimal import Decimal
+from pathlib import Path
 
 from aiogram import F, Router
 from aiogram.filters import StateFilter
@@ -14,7 +15,12 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from sqlalchemy import select
 
-from app.bot.handlers.common import answer_or_edit, notify_admins, user_dm_url
+from app.bot.handlers.common import (
+    answer_or_edit,
+    notify_admins,
+    notify_admins_with_photo,
+    user_dm_url,
+)
 from app.bot.keyboards import (
     admin_order_keyboard,
     back_home_keyboard,
@@ -25,11 +31,13 @@ from app.bot.keyboards import (
     sell_country_keyboard,
 )
 from app.i18n import t
-from app.models import Product, SupportTicket
-from app.security import ValidationError
+from app.models import Order, Product, SupportTicket
+from app.security import ValidationError, validate_gpa_order_id
 from app.services import admin as admin_svc
 from app.services import orders as orders_svc
+from app.services import payments as payments_svc
 from app.services import products as products_svc
+from app.services import proofs as proofs_svc
 from app.utils import is_valid_quantity, money_str, qty_str
 
 router = Router()
@@ -38,6 +46,11 @@ router = Router()
 class SellStates(StatesGroup):
     quantity = State()
     custom_amount = State()
+    # Coupon cashback (owner order 2 Dec 2026): after confirming a coupon
+    # sell, the user must send the Google Play Order ID (GPA...) and a
+    # Budget & history screenshot before the order is created.
+    gpa_id = State()
+    screenshot = State()
 
 
 def _kind_from_prefix(data: str) -> str:
@@ -46,6 +59,9 @@ def _kind_from_prefix(data: str) -> str:
 
 @router.callback_query(F.data == "menu:sell")
 async def cb_sell_menu(callback: CallbackQuery, lang: str, state: FSMContext):
+    # Dropping out of a sell flow abandons any unconfirmed screenshot.
+    data = await state.get_data()
+    proofs_svc.discard_proof(data.get("proof_tmp"))
     await state.clear()
     await state.update_data(kind="sell")
     await answer_or_edit(
@@ -59,6 +75,9 @@ async def cb_sell_menu(callback: CallbackQuery, lang: str, state: FSMContext):
 async def cb_coupon_sell_menu(
     callback: CallbackQuery, lang: str, session_factory, state: FSMContext,
 ):
+    # Dropping out of a sell flow abandons any unconfirmed screenshot.
+    data = await state.get_data()
+    proofs_svc.discard_proof(data.get("proof_tmp"))
     await state.clear()
     await state.update_data(kind="sell")
     async with session_factory() as session:
@@ -347,6 +366,12 @@ async def cb_sell_confirm(
     kind = data.get("kind", "sell")
     product_name = data.get("category", "—")
     fee = Decimal(data.get("fee", "0") or "0")
+    if data.get("category") == "coupon":
+        # Coupon cashback (owner order 2 Dec 2026): the order is created
+        # ONLY after the GPA Order ID + Budget & history screenshot arrive.
+        await state.set_state(SellStates.gpa_id)
+        await answer_or_edit(callback, t("coupon_gpa_ask", lang), back_home_keyboard(lang))
+        return
     try:
         async with session_factory() as session:
             if kind == "quick_sell":
@@ -389,6 +414,146 @@ async def cb_sell_confirm(
     )
     await notify_admins(
         callback.bot, admin_text, session_factory=session_factory,
+        reply_markup=admin_order_keyboard(
+            order.id,
+            dm_url=user_dm_url(db_user.username, db_user.telegram_id),
+            dm_label="💬 DM Seller",
+        ),
+    )
+
+
+# ---------------------------------------------------------------- coupon cashback
+
+@router.message(SellStates.gpa_id)
+async def msg_sell_gpa_id(message: Message, lang: str, state: FSMContext, session_factory):
+    """Step 1 of coupon proof: the Google Play Order ID (GPA...).
+
+    Format-checked first, then rejected when the ID was already used —
+    each order can only be claimed once."""
+    try:
+        gpa_id = validate_gpa_order_id(message.text or "")
+    except ValidationError:
+        await message.answer(t("coupon_gpa_invalid", lang))
+        return
+    async with session_factory() as session:
+        if await payments_svc.reference_used(session, gpa_id):
+            await message.answer(t("coupon_gpa_duplicate", lang))
+            return
+    await state.update_data(gpa_id=gpa_id)
+    await state.set_state(SellStates.screenshot)
+    await message.answer(t("coupon_screenshot_ask", lang))
+
+
+@router.message(SellStates.screenshot)
+async def msg_sell_screenshot(message: Message, lang: str, state: FSMContext, session_factory):
+    """Step 2 of coupon proof: the Budget & history screenshot.
+
+    The order is created ONLY after the photo arrives (same gating as
+    the buy/deposit screenshot flow). Anything that is not a photo
+    gets a re-prompt."""
+    if proofs_svc.pick_photo(message) is None:
+        await message.answer(t("invalid_screenshot", lang))
+        return
+    data = await state.get_data()
+    proofs_svc.discard_proof(data.get("proof_tmp"))
+    try:
+        tmp_path = await proofs_svc.download_proof(message.bot, message)
+    except Exception:
+        await message.answer(t("invalid_screenshot", lang))
+        return
+    await state.update_data(proof_tmp=str(tmp_path))
+    product_name = data.get("category", "—")
+    async with session_factory() as session:
+        product = await session.get(Product, int(data["product_id"]))
+        if product is not None:
+            product_name = product.name
+    await message.answer(
+        t(
+            "coupon_order_summary", lang,
+            product=product_name,
+            gpa=data.get("gpa_id", "—"),
+            payout=money_str(Decimal(data.get("payout", "0") or "0")),
+        ),
+        reply_markup=confirm_cancel_keyboard(lang, "sell:confirm_proof"),
+    )
+
+
+@router.callback_query(F.data == "sell:confirm_proof")
+async def cb_sell_confirm_proof(
+    callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext,
+):
+    """Create the coupon sell order — only reachable after the GPA Order
+    ID + screenshot were both supplied (same stale-button guard as the
+    other confirm handlers)."""
+    data = await state.get_data()
+    if not all(k in data for k in ("category", "quantity", "product_id", "gpa_id", "proof_tmp")):
+        await state.clear()
+        await answer_or_edit(callback, t("session_expired", lang), home_keyboard(lang))
+        return
+    kind = data.get("kind", "sell")
+    product_name = data.get("category", "—")
+    fee = Decimal(data.get("fee", "0") or "0")
+    try:
+        async with session_factory() as session:
+            if kind == "quick_sell":
+                order = await orders_svc.create_quick_sell(
+                    session, db_user, data["category"], Decimal(data["quantity"]),
+                    product_id=int(data["product_id"]), fee=fee,
+                    payment_reference=data["gpa_id"],
+                )
+            else:
+                order = await orders_svc.create_sell_order(
+                    session, db_user, data["category"], Decimal(data["quantity"]),
+                    product_id=int(data["product_id"]), fee=fee,
+                    payment_reference=data["gpa_id"],
+                )
+            product = await session.get(Product, int(data["product_id"]))
+            if product is not None:
+                product_name = product.name
+    except (ValidationError, orders_svc.DuplicateOrderError) as exc:
+        proofs_svc.discard_proof(data.get("proof_tmp"))
+        await state.clear()
+        await answer_or_edit(callback, f"❌ {exc}", home_keyboard(lang))
+        return
+    # The order exists now — move the screenshot to its final name and
+    # record it. If the rename fails, keep the temp filename as the proof
+    # so the screenshot is never silently lost.
+    proof_name = Path(data["proof_tmp"]).name
+    try:
+        proof_name = proofs_svc.finalize_proof(data["proof_tmp"], "order", order.id)
+    except Exception:
+        pass
+    async with session_factory() as session:
+        db_order = await session.get(Order, order.id)
+        if db_order is not None:
+            db_order.payment_proof_path = proof_name
+            await session.commit()
+    await state.clear()
+    await answer_or_edit(
+        callback,
+        t("sell_order_created", lang, order_id=order.order_number, amount=money_str(order.payout_amount or 0)),
+        order_created_keyboard(
+            lang, order_number=order.order_number,
+            amount=money_str(order.payout_amount or 0), amount_label="Payout",
+        ),
+    )
+    # The admin gets a DM for every new coupon order — Order ID, GPA ID,
+    # seller, product, payout and status, WITH the Budget & history
+    # screenshot photo attached, and Approve/Reject right in the DM.
+    name = db_user.first_name or db_user.username or "-"
+    admin_text = (
+        "🛒 New coupon sell order!\n"
+        f"🆔 Order ID: {order.order_number}\n"
+        f"👤 Seller: {name} (@{db_user.username or '-'})\n"
+        f"📦 Product: {product_name}\n"
+        f"🔢 GPA Order ID: {data['gpa_id']}\n"
+        f"💰 Payout: {money_str(order.payout_amount or 0)} BDT\n"
+        "📌 Status: Pending\n"
+        "📷 Budget & history screenshot attached."
+    )
+    await notify_admins_with_photo(
+        callback.bot, proofs_svc.proof_dir() / proof_name, admin_text,
+        session_factory=session_factory,
         reply_markup=admin_order_keyboard(
             order.id,
             dm_url=user_dm_url(db_user.username, db_user.telegram_id),

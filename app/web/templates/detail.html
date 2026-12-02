@@ -8,14 +8,14 @@
 {% endif %}
 <div class="table-wrap">
 <table class="kv">
-  {% set copyable = ["Payment ref", "Reference", "Telegram ID", "Order", "Account"] %}
+  {% set copyable = ["Payment ref", "Reference", "🔢 TrxID", "🔢 GPA Order ID", "Telegram ID", "Order", "Account"] %}
   {% for label, value in fields %}
   <tr><th>{{ label }}</th><td>{{ value }}{% if label in copyable and value != "—" %} <button type="button" class="copy-btn" data-copy="{{ value }}" title="Copy to clipboard">📋 Copy</button>{% endif %}</td></tr>
   {% endfor %}
 </table>
 </div>
 {% if proof_image %}
-<h2>Payment screenshot · পেমেন্টের স্ক্রিনশট</h2>
+<h2>{% if proof_title %}{{ proof_title }}{% else %}Payment screenshot · পেমেন্টের স্ক্রিনশট{% endif %}</h2>
 <a href="{{ proof_image }}" target="_blank" rel="noopener"><img class="proof-img" src="{{ proof_image }}" alt="Payment screenshot"></a>
 <p class="muted">Tap the image to view full size. / পূর্ণ আকারে দেখতে ছবিতে ট্যাপ করুন।</p>
 {% endif %}

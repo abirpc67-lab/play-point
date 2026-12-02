@@ -127,6 +127,8 @@ async def _create_sell(
     session, user: User, category: str, quantity, kind: str,
     product_id: int | None = None,
     fee: Decimal = Decimal("0"),
+    payment_reference: str | None = None,
+    payment_proof_path: str | None = None,
 ) -> Order:
     await require_active(user)
     if category not in SELL_CATEGORIES:
@@ -180,6 +182,8 @@ async def _create_sell(
         total_amount=payout,
         payout_amount=payout,
         status="pending",
+        payment_reference=payment_reference,
+        payment_proof_path=payment_proof_path,
     )
     session.add(order)
     await session.flush()
@@ -206,15 +210,23 @@ async def _create_sell(
 async def create_sell_order(
     session, user: User, category: str, quantity, product_id: int | None = None,
     fee: Decimal = Decimal("0"),
+    payment_reference: str | None = None,
+    payment_proof_path: str | None = None,
 ) -> Order:
-    return await _create_sell(session, user, category, quantity, "sell", product_id, fee=fee)
+    return await _create_sell(session, user, category, quantity, "sell", product_id, fee=fee,
+                              payment_reference=payment_reference,
+                              payment_proof_path=payment_proof_path)
 
 
 async def create_quick_sell(
     session, user: User, category: str, quantity, product_id: int | None = None,
     fee: Decimal = Decimal("0"),
+    payment_reference: str | None = None,
+    payment_proof_path: str | None = None,
 ) -> Order:
-    return await _create_sell(session, user, category, quantity, "quick_sell", product_id, fee=fee)
+    return await _create_sell(session, user, category, quantity, "quick_sell", product_id, fee=fee,
+                              payment_reference=payment_reference,
+                              payment_proof_path=payment_proof_path)
 
 
 async def set_order_status(

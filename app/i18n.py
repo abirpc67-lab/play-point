@@ -163,6 +163,26 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "💰 Estimated payout: {payout} BDT\n\nConfirm this sell order?",
         "bn": "💰 আনুমানিক পেমেন্ট: {payout} BDT\n\nএই বিক্রির অর্ডারটি নিশ্চিত করবেন?",
     },
+    "coupon_gpa_ask": {
+        "en": "🔢 Send your Google Play Order ID.\nIt starts with GPA. — like GPA.1234-1234-1234-12345.\n\nYou can find it in Play Store → Payments & subscriptions → Budget & history (tap the order to see it).",
+        "bn": "🔢 আপনার Google Play Order ID পাঠান।\nএটা GPA. দিয়ে শুরু হয় — যেমন GPA.1234-1234-1234-12345।\n\nPlay Store → Payments & subscriptions → Budget & history-তে পাবেন (order-এ tap করলে দেখা যাবে)।",
+    },
+    "coupon_gpa_invalid": {
+        "en": "❌ That doesn't look like a Google Play Order ID. It starts with GPA. and looks like GPA.1234-1234-1234-12345 — please send it again.",
+        "bn": "❌ এটা Google Play Order ID-এর মতো লাগছে না। এটা GPA. দিয়ে শুরু হয় — যেমন GPA.1234-1234-1234-12345 — আবার পাঠান।",
+    },
+    "coupon_gpa_duplicate": {
+        "en": "❌ This Order ID was already used. Each order can only be claimed once — please check the ID and send the right one.",
+        "bn": "❌ এই Order ID আগেই ব্যবহার করা হয়েছে। একটা order একবারই claim করা যায় — ID-টা check করে সঠিকটা পাঠান।",
+    },
+    "coupon_screenshot_ask": {
+        "en": "📷 Now send a screenshot of this order from Google Play → Payments & subscriptions → Budget & history (tap the order, then take a screenshot).\n\n⏰ Admin will check within 3 hours.",
+        "bn": "📷 এখন এই order-এর screenshot পাঠান — Google Play → Payments & subscriptions → Budget & history থেকে (order-এ tap করে screenshot নিন)।\n\n⏰ Admin ৩ ঘণ্টার মধ্যে check করবে।",
+    },
+    "coupon_order_summary": {
+        "en": "🏷️ {product}\n🔢 Order ID: {gpa}\n💰 Payout: {payout} BDT\n\nPlease confirm — the admin will check your Order ID + screenshot.",
+        "bn": "🏷️ {product}\n🔢 Order ID: {gpa}\n💰 পেআউট: {payout} BDT\n\nনিশ্চিত করুন — admin আপনার Order ID + screenshot check করবে।",
+    },
     "duplicate_blocked": {
         "en": "⚠️ You already have a pending order like this. Please wait for the admin or cancel it first.",
         "bn": "⚠️ আপনার এরকম একটি pending অর্ডার ইতিমধ্যে আছে। অ্যাডমিনের অপেক্ষা করুন বা আগেরটি বাতিল করুন।",

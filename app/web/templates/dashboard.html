@@ -175,7 +175,7 @@
   <tr>
     <td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td>
     <td>{{ o.kind }}</td>
-    <td><span class="badge badge-{{ o.status }}">{{ o.status }}</span></td>
+    <td><span class="badge badge-{{ o.status }}">{{ o.status_text }}</span></td>
     <td>{{ o.total_amount }} BDT</td>
     <td>{% if o.status in ("pending", "under_review") %}<span class="row-actions"><form method="post" action="/orders/{{ o.id }}/approve"><input type="hidden" name="next" value="/"><button type="submit" class="btn-approve">Approve</button></form><form method="post" action="/orders/{{ o.id }}/reject"><input type="hidden" name="next" value="/"><button type="submit" class="btn-reject">Reject</button></form></span>{% else %}—{% endif %}</td>
   </tr>

@@ -114,12 +114,42 @@ MODULES = [
 ]
 
 
+_DHAKA = ZoneInfo("Asia/Dhaka")
+
+
 def _fmt(value) -> str:
+    """All dashboard dates show in Dhaka time (owner order 2 Dec 2026 —
+    the stored datetimes are UTC, naive from SQLite)."""
     if value is None:
         return "—"
     if hasattr(value, "strftime"):
-        return value.strftime("%Y-%m-%d %H:%M")
+        return _as_aware(value).astimezone(_DHAKA).strftime("%Y-%m-%d %H:%M")
     return str(value)
+
+
+# Plain-language status labels (owner order 2 Dec 2026 — the other admin
+# must understand every page at a glance, no jargon, no raw codes).
+_STATUS_TEXT = {
+    "pending": "⏳ Pending — waiting for admin",
+    "under_review": "👀 Under review",
+    "approved": "✅ Approved",
+    "completed": "✔️ Completed",
+    "rejected": "❌ Rejected",
+    "cancelled": "🚫 Cancelled",
+    "cancellation_requested": "↩️ Cancellation requested",
+}
+
+
+def _status_text(status: str | None) -> str:
+    return _STATUS_TEXT.get(status or "", status or "—")
+
+
+def _user_label(user) -> str:
+    """One simple user line for every detail page: name + @username."""
+    if user is None:
+        return "—"
+    name = user.first_name or "—"
+    return f"{name} (@{user.username or user.telegram_id})"
 
 
 def _as_aware(value):
@@ -457,6 +487,10 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         async with session_factory() as session:
             stats = await admin_svc.admin_stats(session)
             recent = await orders_svc.search_orders(session, limit=8)
+            for o in recent:
+                # Friendly status text for the overview table (the badge
+                # class still comes from the raw status).
+                o.status_text = _status_text(o.status)
             now = utcnow()
             daily = await reports_svc.daily_report(session, now)
             monthly = await reports_svc.monthly_report(session, now.year, now.month)
@@ -1049,7 +1083,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             rows.append({
                 "order_number": number, "kind": o.kind,
                 "category": o.category or "—", "quantity": str(o.quantity),
-                "total": money_str(o.total_amount), "status": o.status,
+                "total": money_str(o.total_amount), "status": _status_text(o.status),
                 "proof": "📷 yes" if o.payment_proof_path else "—",
                 "created": _fmt(o.created_at), "url": f"/orders/{o.id}",
                 "view": "View",
@@ -1142,9 +1176,13 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             others = [o for o in await orders_svc.list_user_orders(session, user.id, limit=11)
                       if o.id != order.id][:10]
             dup_refs = await _duplicate_refs(session)
+        # Simple labels (owner order 2 Dec 2026): a non-technical admin
+        # must see everything at a glance — user name, GPA Order ID for
+        # coupon cashback (not a generic "ref"), plain status, waiting time.
+        is_coupon = order.kind in ("sell", "quick_sell") and order.category == "coupon"
         fields = [
             ("Order", order.order_number),
-            ("User", f"@{user.username or user.telegram_id}"),
+            ("User", _user_label(user)),
             ("Telegram ID", user.telegram_id),
             ("Product", product.name if product else "—"),
             ("Kind", order.kind), ("Category", order.category or "—"),
@@ -1152,16 +1190,19 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             ("Quantity", str(order.quantity)),
             ("Unit price", money_str(order.unit_price) if order.unit_price is not None else "—"),
             ("Total", f"{money_str(order.total_amount)} BDT"),
-            ("Payout", money_str(order.payout_amount) if order.payout_amount is not None else "—"),
-            ("Status", order.status),
-            ("Payment ref", order.payment_reference or "—"),
-            ("⚠️ Duplicate TrxID",
-             "This TrxID was already used on another record — check before approving."
-             if order.payment_reference in dup_refs else "No — unique"),
-            ("Payment proof", "📷 attached — see below" if order.payment_proof_path else "—"),
+            ("Payout", f"{money_str(order.payout_amount)} BDT" if order.payout_amount is not None else "—"),
+            ("Status", _status_text(order.status)),
+            ("🔢 GPA Order ID" if is_coupon else "Payment ref", order.payment_reference or "—"),
+            ("⚠️ Already used?",
+             "Yes — this ID was already used on another record, check before approving."
+             if order.payment_reference in dup_refs else "No — first time"),
+            ("📷 Order screenshot" if is_coupon else "Payment proof",
+             "📷 attached — see below" if order.payment_proof_path else "—"),
             ("Admin note", order.admin_note or "—"),
             ("Created", _fmt(order.created_at)),
         ]
+        if order.status in ("pending", "under_review"):
+            fields.append(("⏳ Waiting", _waiting_str(order.created_at)))
         actions = [("👤 User profile", f"/users/{user.id}", False),
                    ("📩 Send ready message", f"/ready-messages?to={user.telegram_id}", False)]
         if order.status in ("pending", "under_review"):
@@ -1181,6 +1222,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                       copy_text=summary,
                       note_form={"action": f"/orders/{order.id}/note", "value": order.admin_note or ""},
                       proof_image=f"/proofs/{order.payment_proof_path}" if order.payment_proof_path else None,
+                      proof_title="Order screenshot · Budget & history screenshot" if is_coupon else None,
                       sub_tables=[
                           _table("Status history", [("new_status", "Status"), ("note", "Note"),
                                                     ("created", "When")],
@@ -1318,21 +1360,25 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 rows_db = [r for r in rows_db
                            if r.status == "pending" and _as_aware(r.created_at) and _as_aware(r.created_at) < cutoff]
             dup_refs = await _duplicate_refs(session)
-            rows = [{
-                "id": r.id, "user_id": r.user_id, "amount": money_str(r.amount),
-                "reference": (f"{r.payment_reference} ⚠️ DUP"
-                              if r.payment_reference in dup_refs else r.payment_reference or "—"),
-                "status": r.status,
-                "proof": "📷 yes" if r.payment_proof_path else "—",
-                "created": _fmt(r.created_at), "url": f"/deposits/{r.id}",
-                **_list_action_buttons(
-                    f"/deposits/{r.id}/approve" if r.status == "pending" else None,
-                    f"/deposits/{r.id}/reject" if r.status == "pending" else None,
-                    "/deposits"),
-            } for r in rows_db]
+            rows = []
+            for r in rows_db:
+                r_user = await session.get(User, r.user_id)
+                rows.append({
+                    "id": r.id, "user": f"@{r_user.username or r_user.telegram_id}" if r_user else "—",
+                    "amount": money_str(r.amount),
+                    "reference": (f"{r.payment_reference} ⚠️ DUP"
+                                  if r.payment_reference in dup_refs else r.payment_reference or "—"),
+                    "status": _status_text(r.status),
+                    "proof": "📷 yes" if r.payment_proof_path else "—",
+                    "created": _fmt(r.created_at), "url": f"/deposits/{r.id}",
+                    **_list_action_buttons(
+                        f"/deposits/{r.id}/approve" if r.status == "pending" else None,
+                        f"/deposits/{r.id}/reject" if r.status == "pending" else None,
+                        "/deposits"),
+                })
         return render(request, "table.html", **_table(
-            "Deposit Requests", [("id", "ID"), ("user_id", "User ID"), ("amount", "Amount BDT"),
-                                 ("reference", "Reference"), ("status", "Status"),
+            "Deposit Requests", [("id", "ID"), ("user", "User"), ("amount", "Amount BDT"),
+                                 ("reference", "TrxID"), ("status", "Status"),
                                  ("proof", "Proof"), ("created", "Created"),
                                  ("actions", "Actions")], rows),
             export_url="/deposits/export",
@@ -1354,15 +1400,18 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             method = await session.get(PaymentMethod, dep.payment_method_id)
             user = await session.get(User, dep.user_id)
             dup_refs = await _duplicate_refs(session)
-        fields = [("ID", dep.id), ("User ID", dep.user_id),
+        fields = [("User", _user_label(user)),
+                  ("Telegram ID", user.telegram_id if user else "—"),
                   ("Method", method.name if method else "—"),
                   ("Amount", f"{money_str(dep.amount)} BDT"),
-                  ("Reference", dep.payment_reference or "—"),
-                  ("⚠️ Duplicate TrxID",
-                   "This TrxID was already used on another record — check before approving."
-                   if dep.payment_reference in dup_refs else "No — unique"),
+                  ("🔢 TrxID", dep.payment_reference or "—"),
+                  ("⚠️ Already used?",
+                   "Yes — this ID was already used on another record, check before approving."
+                   if dep.payment_reference in dup_refs else "No — first time"),
                   ("Payment proof", "📷 attached — see below" if dep.payment_proof_path else "—"),
-                  ("Status", dep.status), ("Created", _fmt(dep.created_at))]
+                  ("Status", _status_text(dep.status)), ("Created", _fmt(dep.created_at))]
+        if dep.status == "pending":
+            fields.append(("⏳ Waiting", _waiting_str(dep.created_at)))
         actions = [("👤 User profile", f"/users/{dep.user_id}", False),
                    ("📩 Send ready message", f"/ready-messages?to={user.telegram_id}", False)] if user else []
         actions += [("Approve", f"/deposits/{dep.id}/approve", True),
@@ -1433,17 +1482,21 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 cutoff = _waiting_24h_cutoff()
                 rows_db = [r for r in rows_db
                            if r.status == "pending" and _as_aware(r.created_at) and _as_aware(r.created_at) < cutoff]
-            rows = [{
-                "id": r.id, "user_id": r.user_id, "amount": money_str(r.amount),
-                "account": mask_account(r.account_number), "status": r.status,
-                "created": _fmt(r.created_at), "url": f"/withdrawals/{r.id}",
-                **_list_action_buttons(
-                    f"/withdrawals/{r.id}/approve" if r.status == "pending" else None,
-                    f"/withdrawals/{r.id}/reject" if r.status == "pending" else None,
-                    "/withdrawals"),
-            } for r in rows_db]
+            rows = []
+            for r in rows_db:
+                r_user = await session.get(User, r.user_id)
+                rows.append({
+                    "id": r.id, "user": f"@{r_user.username or r_user.telegram_id}" if r_user else "—",
+                    "amount": money_str(r.amount),
+                    "account": mask_account(r.account_number), "status": _status_text(r.status),
+                    "created": _fmt(r.created_at), "url": f"/withdrawals/{r.id}",
+                    **_list_action_buttons(
+                        f"/withdrawals/{r.id}/approve" if r.status == "pending" else None,
+                        f"/withdrawals/{r.id}/reject" if r.status == "pending" else None,
+                        "/withdrawals"),
+                })
         return render(request, "table.html", **_table(
-            "Withdrawal Requests", [("id", "ID"), ("user_id", "User ID"), ("amount", "Amount BDT"),
+            "Withdrawal Requests", [("id", "ID"), ("user", "User"), ("amount", "Amount BDT"),
                                     ("account", "Account"), ("status", "Status"), ("created", "Created"),
                                     ("actions", "Actions")], rows),
             export_url="/withdrawals/export",
@@ -1510,12 +1563,14 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         # the detail page shows it in full (admin-only page, same as the
         # free-account password). Plus the user + profile link.
         fields = [("ID", wd.id),
-                  ("User", f"{user.first_name or '—'} (@{user.username or '—'})" if user else "—"),
+                  ("User", _user_label(user)),
                   ("Telegram ID", user.telegram_id if user else "—"),
                   ("Method", method.name if method else "—"),
                   ("Amount", f"{money_str(wd.amount)} BDT"),
                   ("Account", wd.account_number or "—"),
-                  ("Status", wd.status), ("Created", _fmt(wd.created_at))]
+                  ("Status", _status_text(wd.status)), ("Created", _fmt(wd.created_at))]
+        if wd.status == "pending":
+            fields.append(("⏳ Waiting", _waiting_str(wd.created_at)))
         if wd.reviewed_by:
             fields += [("Reviewed by", str(wd.reviewed_by)),
                        ("Reviewed at", _fmt(wd.reviewed_at))]
@@ -1602,7 +1657,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 rows.append({
                     "id": f"FA-{r.id}", "user": f"@{user.username or user.telegram_id}",
                     "country": product.name if product else "—",
-                    "email": r.email, "status": r.status,
+                    "email": r.email, "status": _status_text(r.status),
                     "password": f"❌ WRONG ×{r.password_attempts}" if r.password_incorrect else "—",
                     "waiting": _waiting_str(r.created_at) if r.status == "pending" else "—",
                     "created": _fmt(r.created_at), "url": f"/free-accounts/{r.id}",
@@ -1651,13 +1706,15 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         password_display = req.password
         if req.password_incorrect:
             password_display += f" ❌ WRONG (attempts: {req.password_attempts})"
-        fields = [("ID", f"FA-{req.id}"), ("User", f"@{user.username or user.telegram_id}"),
+        fields = [("ID", f"FA-{req.id}"), ("User", _user_label(user)),
                   ("Telegram ID", user.telegram_id),
                   ("Country", product.name if product else "—"),
                   ("Email", req.email), ("Password", password_display),
                   ("Code", code_display),
                   ("Logged out", "✅ Yes" if req.logged_out else "❌ Not yet"),
-                  ("Status", req.status), ("Created", _fmt(req.created_at))]
+                  ("Status", _status_text(req.status)), ("Created", _fmt(req.created_at))]
+        if req.status == "pending":
+            fields.append(("⏳ Waiting", _waiting_str(req.created_at)))
         actions = [("👤 User profile", f"/users/{user.id}", False)]
         if req.status == "pending":
             actions += [("Approve", f"/free-accounts/{req.id}/approve", True),

@@ -12,6 +12,9 @@ import time
 from collections import defaultdict
 
 REFERENCE_RE = re.compile(r"^[A-Za-z0-9]{8,10}$")
+# Google Play Order ID: GPA. + 4-4-4-5 digits, e.g. GPA.3319-7263-7600-09485
+# (shown in Play Store → Payments & subscriptions → Budget & history).
+GPA_ORDER_ID_RE = re.compile(r"^GPA\.\d{4}-\d{4}-\d{4}-\d{5}$")
 TEXT_MAX = 1000
 
 
@@ -65,6 +68,17 @@ def validate_reference(value: str) -> str:
         raise ValidationError(
             "reference must be an 8-10 character transaction ID "
             "(letters and digits, at least one of each)"
+        )
+    return value
+
+
+def validate_gpa_order_id(value: str) -> str:
+    """Google Play Order ID for coupon cashback: GPA.####-####-####-#####.
+    Anything else is a typo (or a TrxID pasted in the wrong box)."""
+    value = (value or "").strip()
+    if not GPA_ORDER_ID_RE.match(value):
+        raise ValidationError(
+            "order ID must look like GPA.1234-1234-1234-12345"
         )
     return value
 
