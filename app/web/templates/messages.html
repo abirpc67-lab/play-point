@@ -40,9 +40,10 @@
             + '<td><a class="btn" href="' + c.url + '">Open</a></td></tr>';
         }).join("");
       }
-      statusEl.textContent = "Connected";
+      statusEl.textContent = window.ppTr ? window.ppTr("Connected", "সংযুক্ত") : "Connected";
+      if (window.ppApplyLang) window.ppApplyLang();
     } catch (e) {
-      statusEl.textContent = "Reconnecting…";
+      statusEl.textContent = window.ppTr ? window.ppTr("Reconnecting…", "আবার সংযোগ হচ্ছে…") : "Reconnecting…";
     }
   }
   setInterval(poll, 5000);

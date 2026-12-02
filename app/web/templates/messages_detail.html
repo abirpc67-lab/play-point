@@ -60,9 +60,9 @@
         lastId = m.id;
       });
       if (data.messages.length) scrollBottom();
-      statusEl.textContent = "Connected";
+      statusEl.textContent = window.ppTr ? window.ppTr("Connected", "সংযুক্ত") : "Connected";
     } catch (e) {
-      statusEl.textContent = "Reconnecting…";
+      statusEl.textContent = window.ppTr ? window.ppTr("Reconnecting…", "আবার সংযোগ হচ্ছে…") : "Reconnecting…";
     }
   }
   setInterval(poll, 3000);

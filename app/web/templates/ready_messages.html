@@ -42,7 +42,7 @@
         <button type="button" class="copy-btn" data-copy="{{ m.text_bn }}" title="Copy Bangla">📋 Copy BN</button>
         <a class="btn" href="/ready-messages/{{ m.id }}/edit">✏️ Edit</a>
         <form method="post" action="/ready-messages/{{ m.id }}/toggle" style="display:inline"><button type="submit">{{ "⏸️ Turn off" if m.is_active else "▶️ Turn on" }}</button></form>
-        <form method="post" action="/ready-messages/{{ m.id }}/delete" style="display:inline" onsubmit="return confirm('Delete this message?')"><button type="submit" class="btn-reject">🗑️ Delete</button></form>
+        <form method="post" action="/ready-messages/{{ m.id }}/delete" style="display:inline" onsubmit="return confirm('এই মেসেজটা মুছে ফেলবে? / Delete this message?')"><button type="submit" class="btn-reject">🗑️ Delete</button></form>
       </div>
       <form method="post" action="/ready-messages/{{ m.id }}/send" class="form" style="margin-top: 10px;">
         <label>Send to user — নাম বেছে নাও (ID লিখতে হবে না)
