@@ -50,6 +50,9 @@ class User(Base, TimestampMixin):
     # True once the user explicitly picked a language (post-join picker or
     # Language Settings). False = still on the "en" default, show the picker
     # right after a successful join Verify.
+    buy_guide_seen: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Guided buy (owner order 2 Dec 2026): True once the user has seen
+    # the first-time "how to buy" guide — it shows only on their first Buy.
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     # active | suspended
     join_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -325,6 +328,10 @@ class Order(Base, TimestampMixin):
     # Filename of the payment screenshot in the proofs dir, e.g.
     # "order_12.jpg" (owner order 30 Nov 22:28 — screenshot is mandatory
     # for buy orders; NULL for sell orders and pre-screenshot orders).
+    buyer_email: Mapped[str | None] = mapped_column(String(320))
+    # Guided buy (owner order 2 Dec 2026): the Google email the buyer
+    # wants the Play Points account delivered to. Asked only for the
+    # Play Points Accounts category; NULL for other buys.
     admin_note: Mapped[str | None] = mapped_column(Text)
     coupon_code: Mapped[str | None] = mapped_column(String(32))
 

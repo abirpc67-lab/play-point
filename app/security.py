@@ -15,6 +15,8 @@ REFERENCE_RE = re.compile(r"^[A-Za-z0-9]{8,10}$")
 # Google Play Order ID: GPA. + 4-4-4-5 digits, e.g. GPA.3319-7263-7600-09485
 # (shown in Play Store → Payments & subscriptions → Budget & history).
 GPA_ORDER_ID_RE = re.compile(r"^GPA\.\d{4}-\d{4}-\d{4}-\d{5}$")
+# Email shape shared by the free-account flow and guided buy.
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 TEXT_MAX = 1000
 
 
@@ -81,6 +83,13 @@ def validate_gpa_order_id(value: str) -> str:
             "order ID must look like GPA.1234-1234-1234-12345"
         )
     return value
+
+
+def is_valid_email(value: str | None) -> bool:
+    """Loose email check — same shape the free-account flow uses
+    (something@something.tld). Guided buy asks for the buyer's Google
+    email so the admin knows where to deliver the account."""
+    return bool(value and _EMAIL_RE.match(value.strip()))
 
 
 def mask_secret(value: str | None) -> str:

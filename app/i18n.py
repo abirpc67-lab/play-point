@@ -183,6 +183,51 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "🏷️ {product}\n🔢 Order ID: {gpa}\n💰 Payout: {payout} BDT\n\nPlease confirm — the admin will check your Order ID + screenshot.",
         "bn": "🏷️ {product}\n🔢 Order ID: {gpa}\n💰 পেআউট: {payout} BDT\n\nনিশ্চিত করুন — admin আপনার Order ID + screenshot check করবে।",
     },
+    # --- Guided buy (owner order 2 Dec 2026): first-time guide, step
+    # numbers, one-line help per step, email ask, help/admin contact.
+    "buy_guide": {
+        "en": "🛒 How to buy — in 3 easy steps:\n\n1️⃣ Choose a product\n2️⃣ Send the money with bKash / Nagad (Send Money)\n3️⃣ Send your TrxID + a screenshot of the payment\n\n✅ The admin checks it and your account is ready!\n\n😕 Don't understand something? Tap below and talk to the admin — he will help you.",
+        "bn": "🛒 কিভাবে কিনবে — ৩ সহজ ধাপে:\n\n1️⃣ Product বাছো\n2️⃣ bKash / Nagad দিয়ে টাকা পাঠাও (Send Money)\n3️⃣ TrxID + পেমেন্টের screenshot পাঠাও\n\n✅ Admin check করে দিলেই তোমার account ready!\n\n😕 কিছু বুঝতে না পারলে নিচে Admin-এর সাথে কথা বলো — সে সাহায্য করবে।",
+    },
+    "buy_guide_got_it": {"en": "✅ Got it, I want to buy", "bn": "✅ বুঝেছি, কিনতে চাই"},
+    "buy_need_help": {"en": "🆘 Need help?", "bn": "🆘 সাহায্য লাগবে?"},
+    "buy_help_intro": {
+        "en": "🆘 Don't worry — it is easy!\n\n{help}\n\nStill stuck? Tap below and talk to the admin — he will help you.",
+        "bn": "🆘 চিন্তা কোরো না — এটা সহজ!\n\n{help}\n\nতাও আটকে গেলে নিচে Admin-এর সাথে কথা বলো — সে সাহায্য করবে।",
+    },
+    "buy_step_label": {"en": "ধাপ {n}/{total}", "bn": "ধাপ {n}/{total}"},
+    "buy_help_package": {
+        "en": "👉 Tap the product you want to buy — the price is shown on the button.",
+        "bn": "👉 যে product কিনতে চাও, সেটাতে tap করো — দাম button-এই লেখা আছে।",
+    },
+    "buy_help_quantity": {
+        "en": "👉 Tap a number below (1, 2, 3, 5, 10) — or just type how many you want.",
+        "bn": "👉 নিচের একটা সংখ্যায় tap করো (১, ২, ৩, ৫, ১০) — অথবা কতটা চাও লিখে পাঠাও।",
+    },
+    "buy_help_email": {
+        "en": "👉 Send your own Google email — the account will be delivered to this email.",
+        "bn": "👉 তোমার নিজের Google email পাঠাও — account এই email-এ দেওয়া হবে।",
+    },
+    "buy_help_method": {
+        "en": "👉 Tap bKash or Nagad — whichever you use to send money.",
+        "bn": "👉 bKash বা Nagad-এ tap করো — যেটা দিয়ে টাকা পাঠাবে।",
+    },
+    "buy_help_reference": {
+        "en": "👉 TrxID is the transaction ID of your payment.\n• bKash app → Transaction History → open that payment → you will see a 10-character ID (like AB12CD34EF).\n• Nagad is the same — 8–10 characters.\nCopy it and send it here.",
+        "bn": "👉 TrxID হলো তোমার পেমেন্টের transaction ID।\n• bKash app → Transaction History → ওই payment-টা খুললে ১০ অক্ষরের ID দেখবে (যেমন AB12CD34EF)।\n• Nagad-ও একই — ৮–১০ অক্ষর।\nCopy করে এখানে পাঠাও।",
+    },
+    "buy_help_screenshot": {
+        "en": "👉 Take a screenshot of the payment confirmation screen (bKash / Nagad) and send the photo here.",
+        "bn": "👉 পেমেন্টের confirmation screen-এর (bKash / Nagad) একটা screenshot তুলে এখানে ছবি পাঠাও।",
+    },
+    "buy_help_confirm": {
+        "en": "👉 Check the summary above — product, quantity, total and TrxID. If everything is right, tap ✅ Confirm.",
+        "bn": "👉 উপরের বিবরণটা দেখে নাও — product, পরিমাণ, মোট টাকা আর TrxID। সব ঠিক থাকলে ✅ Confirm চাপো।",
+    },
+    "buy_ask_email": {
+        "en": "📧 Send your own Google email — the Play Points account will be delivered to this email:",
+        "bn": "📧 তোমার নিজের Google email পাঠাও — Play Points account এই email-এ দেওয়া হবে:",
+    },
     "duplicate_blocked": {
         "en": "⚠️ You already have a pending order like this. Please wait for the admin or cancel it first.",
         "bn": "⚠️ আপনার এরকম একটি pending অর্ডার ইতিমধ্যে আছে। অ্যাডমিনের অপেক্ষা করুন বা আগেরটি বাতিল করুন।",

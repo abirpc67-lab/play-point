@@ -71,6 +71,14 @@ async def set_language(session, user: User, lang: str) -> User:
     return user
 
 
+async def mark_buy_guide_seen(session, user: User) -> User:
+    """Guided buy (owner order 2 Dec 2026): the first-time "how to buy"
+    guide shows only until the user taps Got it once."""
+    user.buy_guide_seen = True
+    await session.commit()
+    return user
+
+
 async def require_active(user: User) -> None:
     if user.is_suspended():
         raise SuspendedError("account suspended")

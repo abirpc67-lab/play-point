@@ -1,7 +1,15 @@
 """PLAY POINT — Buy Play Points flow.
 
-package -> quantity -> payment method -> reference -> confirm -> order.
+package -> quantity -> [email for accounts] -> payment method -> reference
+-> screenshot -> confirm -> order.
 Prices come from the admin-configured product prices; nothing is hard-coded.
+
+Guided buy (owner order 2 Dec 2026): new/confused users get a first-time
+3-step guide, tap-to-pick quantity buttons, a step number + one-line
+explanation on every step, and a 🆘 help button on every step that also
+lets them talk to the admin. Play Points Accounts also collect the
+buyer's Google email now (the old flow said "own email required" but
+never actually asked for it).
 """
 from __future__ import annotations
 
@@ -24,6 +32,10 @@ from app.bot.keyboards import (
     admin_order_keyboard,
     back_home_keyboard,
     buy_category_keyboard,
+    buy_guide_keyboard,
+    buy_help_keyboard,
+    buy_quantity_keyboard,
+    buy_step_keyboard,
     confirm_cancel_keyboard,
     home_keyboard,
     order_created_keyboard,
@@ -32,19 +44,27 @@ from app.bot.keyboards import (
 )
 from app.i18n import t
 from app.models import Category, Order, PaymentMethod, Product
-from app.security import ValidationError
+from app.security import ValidationError, is_valid_email
 from app.services import admin as admin_svc
 from app.services import orders as orders_svc
 from app.services import payments as payments_svc
 from app.services import products as products_svc
 from app.services import proofs as proofs_svc
+from app.services import users as users_svc
 from app.utils import is_valid_quantity, money_str, qty_str
 
 router = Router()
 
+# Guided-buy steps, in order. "email" exists only for Play Points
+# Accounts, so accounts have 7 steps and everything else has 6.
+_BUY_STEPS = ["package", "quantity", "email", "method", "reference", "screenshot", "confirm"]
+_BUY_HELP_STEPS = frozenset(_BUY_STEPS)
+_QUICK_QUANTITIES = (1, 2, 3, 5, 10)
+
 
 class BuyStates(StatesGroup):
     quantity = State()
+    email = State()
     method = State()
     reference = State()
     screenshot = State()
@@ -56,20 +76,64 @@ def _is_accounts_category(category: Category | None) -> bool:
     return category is not None and category.name == "👤 Play Points Accounts"
 
 
+def _step_prefix(lang: str, step: str, is_accounts: bool) -> str:
+    """'ধাপ 2/7' — step number within this user's actual flow."""
+    steps = [s for s in _BUY_STEPS if s != "email" or is_accounts]
+    return t("buy_step_label", lang, n=steps.index(step) + 1, total=len(steps))
+
+
+async def _show_buy_categories(target, lang: str, session_factory) -> None:
+    async with session_factory() as session:
+        categories = await products_svc.list_categories(session, kind="buy")
+    if not categories:
+        await answer_or_edit(target, t("not_configured", lang), back_home_keyboard(lang))
+        return
+    await answer_or_edit(
+        target, t("choose_buy_category", lang), buy_category_keyboard(lang, categories)
+    )
+
+
 @router.callback_query(F.data == "menu:buy")
 async def cb_buy_menu(callback: CallbackQuery, lang: str, session_factory, state: FSMContext):
     # Dropping out of a buy flow abandons any unconfirmed screenshot.
     data = await state.get_data()
     proofs_svc.discard_proof(data.get("proof_tmp"))
     await state.clear()
+    # Guided buy: first-time buyers see the 3-step guide card first.
+    # Returning buyers (flag set when they tap Got it) go straight to
+    # the categories.
+    guide_seen = False
     async with session_factory() as session:
-        categories = await products_svc.list_categories(session, kind="buy")
-    if not categories:
-        await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
+        user = await users_svc.get_user_by_telegram(session, callback.from_user.id)
+        guide_seen = bool(user and user.buy_guide_seen)
+    if not guide_seen:
+        await answer_or_edit(callback, t("buy_guide", lang), buy_guide_keyboard(lang))
         return
-    await answer_or_edit(
-        callback, t("choose_buy_category", lang), buy_category_keyboard(lang, categories)
+    await _show_buy_categories(callback, lang, session_factory)
+
+
+@router.callback_query(F.data == "buy:guide:ok")
+async def cb_buy_guide_ok(callback: CallbackQuery, lang: str, session_factory, state: FSMContext):
+    async with session_factory() as session:
+        user = await users_svc.get_user_by_telegram(session, callback.from_user.id)
+        if user is not None:
+            await users_svc.mark_buy_guide_seen(session, user)
+    await _show_buy_categories(callback, lang, session_factory)
+
+
+@router.callback_query(F.data.startswith("buy:help:"))
+async def cb_buy_help(callback: CallbackQuery, lang: str):
+    """🆘 on any buy step: that step's simple help + a Contact Admin
+    button (pre-filled message naming the stuck step). The buy flow
+    state is untouched, so the user just continues after reading."""
+    step = callback.data.split(":")[2]
+    if step not in _BUY_HELP_STEPS:
+        step = "package"
+    await callback.message.answer(
+        t("buy_help_intro", lang, help=t(f"buy_help_{step}", lang)),
+        reply_markup=buy_help_keyboard(lang, step),
     )
+    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("buy:cat:"))
@@ -88,11 +152,13 @@ async def cb_buy_category(callback: CallbackQuery, lang: str, session_factory, s
     if not priced:
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
         return
-    title = t("choose_package", lang)
-    if _is_accounts_category(category):
+    is_accounts = _is_accounts_category(category)
+    title = _step_prefix(lang, "package", is_accounts) + "\n\n" + t("choose_package", lang)
+    if is_accounts:
         title += "\n" + t("buy_accounts_email_note", lang)
+    title += "\n\n" + t("buy_help_package", lang)
     await answer_or_edit(
-        callback, title, package_keyboard(lang, priced)
+        callback, title, package_keyboard(lang, priced, help_step="package")
     )
 
 
@@ -110,18 +176,84 @@ async def cb_buy_package(
     if product is None or price is None or price.buy_price is None:
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
         return
+    is_accounts = _is_accounts_category(category)
     await state.update_data(
         product_id=product_id,
         unit_price=str(price.buy_price),
         min_qty=str(price.min_qty),
         max_qty=str(price.max_qty),
+        is_accounts=is_accounts,
     )
     await state.set_state(BuyStates.quantity)
-    text = f"📦 {product.name}\n"
-    if _is_accounts_category(category):
+    quantities = [
+        q for q in _QUICK_QUANTITIES
+        if Decimal(q) >= price.min_qty and Decimal(q) <= price.max_qty
+    ]
+    text = _step_prefix(lang, "quantity", is_accounts) + "\n\n"
+    text += f"📦 {product.name}\n"
+    if is_accounts:
         text += t("buy_accounts_email_note", lang) + "\n"
     text += t("enter_quantity", lang, min_q=qty_str(price.min_qty), max_q=qty_str(price.max_qty))
-    await answer_or_edit(callback, text, back_home_keyboard(lang))
+    text += "\n\n" + t("buy_help_quantity", lang)
+    await answer_or_edit(callback, text, buy_quantity_keyboard(lang, quantities))
+
+
+async def _after_quantity(target, db_user, lang: str, state: FSMContext, session_factory) -> None:
+    """Quantity is set (typed or tapped). Accounts ask for the buyer's
+    Google email next; everything else goes straight to payment."""
+    data = await state.get_data()
+    if data.get("is_accounts"):
+        await state.set_state(BuyStates.email)
+        text = (_step_prefix(lang, "email", True) + "\n\n"
+                + t("buy_ask_email", lang) + "\n\n" + t("buy_help_email", lang))
+        await answer_or_edit(target, text, buy_step_keyboard(lang, "email"))
+        return
+    await _show_method_picker(target, db_user, lang, state, session_factory)
+
+
+async def _show_method_picker(target, db_user, lang: str, state: FSMContext, session_factory) -> None:
+    data = await state.get_data()
+    is_accounts = bool(data.get("is_accounts"))
+    async with session_factory() as session:
+        methods = await payments_svc.list_payment_methods(session)
+        fee = await admin_svc.get_fee(session)
+        last = await wallet_last_method(session, db_user.id)
+    if not methods:
+        await state.clear()
+        await answer_or_edit(target, t("not_configured", lang), home_keyboard(lang))
+        return
+    await state.set_state(BuyStates.method)
+    total = Decimal(data["quantity"]) * Decimal(data["unit_price"])
+    await state.update_data(fee=str(fee))
+    total_text = f"💰 Total: {money_str(total)} BDT"
+    if fee > 0:
+        total_text += f"\n🧾 Fee: {money_str(fee)} BDT\n💰 To pay: {money_str(total + fee)} BDT"
+    text = (_step_prefix(lang, "method", is_accounts) + "\n\n" + total_text + "\n\n"
+            + ("Choose a payment method:" if lang == "en" else "পেমেন্ট মাধ্যম বেছে নিন:")
+            + "\n\n" + t("buy_help_method", lang))
+    await answer_or_edit(
+        target, text,
+        payment_method_keyboard(lang, methods, "buy", last, help_step="method"),
+    )
+
+
+@router.callback_query(F.data.startswith("buy:qty:"), StateFilter(BuyStates.quantity))
+async def cb_buy_quantity(
+    callback: CallbackQuery, db_user, lang: str, state: FSMContext, session_factory,
+):
+    """Tap-to-pick quantity — same validation as typing, then the same
+    next step. An out-of-range tap (stale buttons) is refused."""
+    data = await state.get_data()
+    quantity = is_valid_quantity(callback.data.split(":")[2])
+    if (
+        quantity is None
+        or quantity < Decimal(data["min_qty"])
+        or quantity > Decimal(data["max_qty"])
+    ):
+        await callback.answer(t("invalid_quantity", lang), show_alert=True)
+        return
+    await state.update_data(quantity=str(quantity))
+    await _after_quantity(callback, db_user, lang, state, session_factory)
 
 
 @router.message(BuyStates.quantity)
@@ -137,25 +269,20 @@ async def buy_quantity(message: Message, db_user, lang: str, state: FSMContext, 
         )
         return
     await state.update_data(quantity=str(quantity))
-    await state.set_state(BuyStates.method)
-    async with session_factory() as session:
-        methods = await payments_svc.list_payment_methods(session)
-        fee = await admin_svc.get_fee(session)
-        last = await wallet_last_method(session, db_user.id)
-    if not methods:
-        await state.clear()
-        await message.answer(t("not_configured", lang), reply_markup=home_keyboard(lang))
+    await _after_quantity(message, db_user, lang, state, session_factory)
+
+
+@router.message(BuyStates.email)
+async def buy_email(message: Message, db_user, lang: str, state: FSMContext, session_factory):
+    """Accounts only: the Google email the account goes to. The old
+    flow said 'own email required' but never asked for it — the admin
+    had to chase the buyer afterwards."""
+    email = (message.text or "").strip()
+    if not is_valid_email(email):
+        await message.answer(t("free_pp_invalid_email", lang))
         return
-    total = quantity * Decimal(data["unit_price"])
-    await state.update_data(fee=str(fee))
-    total_text = f"💰 Total: {money_str(total)} BDT"
-    if fee > 0:
-        total_text += f"\n🧾 Fee: {money_str(fee)} BDT\n💰 To pay: {money_str(total + fee)} BDT"
-    await message.answer(
-        total_text + "\n\n"
-        + ("Choose a payment method:" if lang == "en" else "পেমেন্ট মাধ্যম বেছে নিন:"),
-        reply_markup=payment_method_keyboard(lang, methods, "buy", last),
-    )
+    await state.update_data(buyer_email=email)
+    await _show_method_picker(message, db_user, lang, state, session_factory)
 
 
 @router.callback_query(F.data.startswith("buy:m:"), StateFilter(BuyStates.method))
@@ -172,15 +299,16 @@ async def cb_buy_method(
         return
     await state.update_data(method_id=method_id)
     await state.set_state(BuyStates.reference)
+    text = (_step_prefix(lang, "reference", bool(data.get("is_accounts"))) + "\n\n"
+            + t(
+                "enter_payment_ref", lang,
+                amount=money_str(total),
+                method=method.name,
+                account=method.account_number,
+            )
+            + "\n\n" + t("buy_help_reference", lang))
     await answer_or_edit(
-        callback,
-        t(
-            "enter_payment_ref", lang,
-            amount=money_str(total),
-            method=method.name,
-            account=method.account_number,
-        ),
-        back_home_keyboard(lang),
+        callback, text, buy_step_keyboard(lang, "reference"),
     )
 
 
@@ -206,7 +334,11 @@ async def buy_reference(message: Message, lang: str, state: FSMContext, session_
             await message.answer(t("duplicate_reference_warning", lang))
     await state.update_data(reference=reference)
     await state.set_state(BuyStates.screenshot)
-    await message.answer(t("enter_payment_screenshot", lang))
+    data = await state.get_data()
+    text = (_step_prefix(lang, "screenshot", bool(data.get("is_accounts"))) + "\n\n"
+            + t("enter_payment_screenshot", lang)
+            + "\n\n" + t("buy_help_screenshot", lang))
+    await message.answer(text, reply_markup=buy_step_keyboard(lang, "screenshot"))
 
 
 @router.message(BuyStates.screenshot)
@@ -232,9 +364,13 @@ async def buy_screenshot(message: Message, lang: str, state: FSMContext):
     )
     if fee > 0:
         summary += f"\n🧾 Fee: {money_str(fee)} BDT"
+    if data.get("buyer_email"):
+        summary += f"\n📧 Email: {data['buyer_email']}"
+    text = (_step_prefix(lang, "confirm", bool(data.get("is_accounts"))) + "\n\n"
+            + summary + "\n\n" + t("buy_help_confirm", lang))
     await message.answer(
-        summary,
-        reply_markup=confirm_cancel_keyboard(lang, "buy:confirm"),
+        text,
+        reply_markup=confirm_cancel_keyboard(lang, "buy:confirm", help_step="confirm"),
     )
 
 
@@ -261,6 +397,7 @@ async def cb_buy_confirm(
                 payment_method_id=int(data["method_id"]),
                 payment_reference=data["reference"],
                 fee=fee,
+                buyer_email=data.get("buyer_email"),
             )
             product = await session.get(Product, int(data["product_id"]))
             if product is not None:
@@ -296,10 +433,12 @@ async def cb_buy_confirm(
     # quantity, total and status, with Approve/Reject right in the DM,
     # plus the payment screenshot photo.
     name = db_user.first_name or db_user.username or "-"
+    email_line = f"📧 Buyer email: {data['buyer_email']}\n" if data.get("buyer_email") else ""
     admin_text = (
         "🛒 New buy order!\n"
         f"🆔 Order ID: {order.order_number}\n"
         f"👤 Buyer: {name} (@{db_user.username or '-'})\n"
+        f"{email_line}"
         f"📦 Product: {product_name}\n"
         f"🔢 Quantity: {qty_str(data['quantity'])}\n"
         f"💰 Total: {money_str(order.total_amount)} BDT\n"

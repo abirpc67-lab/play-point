@@ -223,6 +223,40 @@ async def ensure_user_message_kind_column(engine: AsyncEngine | None = None) -> 
             )
 
 
+async def ensure_guided_buy_columns(engine: AsyncEngine | None = None) -> None:
+    """Guided buy (owner order 2 Dec 2026): add users.buy_guide_seen
+    (first-time guide flag) and orders.buyer_email (Google email the
+    buyer wants the account delivered to) when an existing database
+    lacks them. Same pattern as the other ensure_* helpers: the Render
+    database was built by ``create_all`` (no alembic_version table), so
+    migrations never run there — this idempotent check is what actually
+    adds the columns on deploy."""
+    eng = engine or get_engine()
+    tables = {
+        "users": (("buy_guide_seen", "BOOLEAN", " DEFAULT 0"),),
+        "orders": (("buyer_email", "VARCHAR(320)", ""),),
+    }
+    async with eng.begin() as conn:
+        for table, columns in tables.items():
+            if eng.dialect.name == "sqlite":
+                rows = await conn.execute(text(f"PRAGMA table_info({table})"))
+                existing = {row[1] for row in rows}
+                for column, col_type, default in columns:
+                    if column not in existing:
+                        await conn.execute(
+                            text(f"ALTER TABLE {table} ADD COLUMN {column} {col_type}{default}")
+                        )
+                        logger.info("Added missing column %s.%s", table, column)
+            else:
+                for column, col_type, _default in columns:
+                    await conn.execute(
+                        text(
+                            f"ALTER TABLE {table} ADD COLUMN "
+                            f"IF NOT EXISTS {column} {col_type}"
+                        )
+                    )
+
+
 async def init_db(engine: AsyncEngine | None = None) -> None:
     """Create all tables (if missing) and ensure the system-settings row."""
     from app.models import SystemSetting  # noqa: PLC0415 — avoid circular import
@@ -248,6 +282,7 @@ async def init_db(engine: AsyncEngine | None = None) -> None:
     await ensure_batch4_columns(eng)
     await ensure_language_set_column(eng)
     await ensure_user_message_kind_column(eng)
+    await ensure_guided_buy_columns(eng)
     async with async_sessionmaker(eng, expire_on_commit=False)() as session:
         from app.services import ready_messages as ready_svc  # noqa: PLC0415
         added = await ready_svc.ensure_seed(session)

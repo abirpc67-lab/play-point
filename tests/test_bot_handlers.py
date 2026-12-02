@@ -141,6 +141,9 @@ async def test_language_callback_switches_to_bangla(session, session_factory, fa
 async def test_buy_menu_with_no_products_shows_not_configured(session, session_factory, fake_state):
     from app.services import users as users_svc  # noqa: PLC0415
     user, _ = await users_svc.get_or_create_user(session, 604, "buyer", "Buyer")
+    # Guided buy: returning user (guide already seen) goes straight to
+    # the categories — the first-time guide is covered in test_guided_buy.
+    await users_svc.mark_buy_guide_seen(session, user)
     cb = FakeCallback("menu:buy", user_id=604)
     await buy_h.cb_buy_menu(
         cb, lang="en", session_factory=session_factory, state=fake_state
@@ -154,6 +157,9 @@ async def test_buy_menu_lists_configured_products(session, session_factory, fake
     from app.services import products as products_svc  # noqa: PLC0415
     from app.services import users as users_svc  # noqa: PLC0415
     user, _ = await users_svc.get_or_create_user(session, 605, "buyer2", "Buyer2")
+    # Guided buy: returning user (guide already seen) — the first-time
+    # guide itself is covered in test_guided_buy.
+    await users_svc.mark_buy_guide_seen(session, user)
     cat = Category(name="👤 Play Points Accounts", kind="buy", sort_order=1)
     session.add(cat)
     await session.commit()

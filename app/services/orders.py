@@ -71,6 +71,7 @@ async def create_buy_order(
     payment_reference: str, coupon_code: str | None = None,
     payment_proof_path: str | None = None,
     fee: Decimal = Decimal("0"),
+    buyer_email: str | None = None,
 ) -> Order:
     await require_active(user)
     quantity = to_decimal(quantity)
@@ -103,6 +104,7 @@ async def create_buy_order(
         payment_reference=payment_reference,
         payment_proof_path=payment_proof_path,
         coupon_code=coupon_code,
+        buyer_email=buyer_email,
     )
     session.add(order)
     await session.flush()
