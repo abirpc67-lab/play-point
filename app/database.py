@@ -230,11 +230,19 @@ async def ensure_guided_buy_columns(engine: AsyncEngine | None = None) -> None:
     lacks them. Same pattern as the other ensure_* helpers: the Render
     database was built by ``create_all`` (no alembic_version table), so
     migrations never run there — this idempotent check is what actually
-    adds the columns on deploy."""
+    adds the columns on deploy.
+
+    Urgent fix (owner order 3 Dec 2026, ~21:12): also adds
+    orders.buyer_password — the buy flow asked for the email only, so
+    the admin could never log in to enable Play Points.
+    """
     eng = engine or get_engine()
     tables = {
         "users": (("buy_guide_seen", "BOOLEAN", " DEFAULT 0"),),
-        "orders": (("buyer_email", "VARCHAR(320)", ""),),
+        "orders": (
+            ("buyer_email", "VARCHAR(320)", ""),
+            ("buyer_password", "VARCHAR(320)", ""),
+        ),
     }
     async with eng.begin() as conn:
         for table, columns in tables.items():

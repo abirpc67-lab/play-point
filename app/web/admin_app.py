@@ -1234,6 +1234,11 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             # Guided buy (owner order 2 Dec 2026): the Google email the
             # account goes to — the admin needs it at a glance.
             fields.insert(3, ("📧 Buyer email", order.buyer_email))
+        if order.buyer_password:
+            # Urgent fix (owner order 3 Dec 2026, ~21:12): the password
+            # the admin needs to log in — admin-only dashboard.
+            fields.insert(4, ("🔑 Buyer password",
+                              free_acct_svc.display_password(order.buyer_password)))
         actions = [("👤 User profile", f"/users/{user.id}", False),
                    ("📩 Send ready message", f"/ready-messages?to={user.telegram_id}", False)]
         if order.status in ("pending", "under_review"):

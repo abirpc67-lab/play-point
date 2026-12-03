@@ -43,6 +43,11 @@ class FakeMessage:
         self.photo = None
         self.document = None
         self.bot = None
+        self.deleted = False
+
+    async def delete(self):
+        self.deleted = True
+        return None
 
     async def answer(self, text, reply_markup=None, **kwargs):
         self.sent.append((text, reply_markup))

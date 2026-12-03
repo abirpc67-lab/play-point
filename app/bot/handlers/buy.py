@@ -1,7 +1,7 @@
 """PLAY POINT — Buy Play Points flow.
 
-package -> quantity -> [email for accounts] -> payment method -> reference
--> screenshot -> confirm -> order.
+package -> quantity -> [email + password for accounts] -> payment method
+-> reference -> screenshot -> confirm -> order.
 Prices come from the admin-configured product prices; nothing is hard-coded.
 
 Guided buy (owner order 2 Dec 2026): new/confused users get a first-time
@@ -10,6 +10,11 @@ explanation on every step, and a 🆘 help button on every step that also
 lets them talk to the admin. Play Points Accounts also collect the
 buyer's Google email now (the old flow said "own email required" but
 never actually asked for it).
+
+Urgent fix (owner order 3 Dec 2026, ~21:12): accounts also ask for the
+Google account password right after the email — without it the admin
+could never log in to enable Play Points. The password message is
+deleted from the chat right after saving (same as the free flow).
 """
 from __future__ import annotations
 
@@ -46,6 +51,7 @@ from app.i18n import t
 from app.models import Category, Order, PaymentMethod, Product
 from app.security import ValidationError, is_valid_email
 from app.services import admin as admin_svc
+from app.services import free_accounts as free_acct_svc
 from app.services import orders as orders_svc
 from app.services import payments as payments_svc
 from app.services import products as products_svc
@@ -55,9 +61,10 @@ from app.utils import is_valid_quantity, money_str, qty_str
 
 router = Router()
 
-# Guided-buy steps, in order. "email" exists only for Play Points
-# Accounts, so accounts have 7 steps and everything else has 6.
-_BUY_STEPS = ["package", "quantity", "email", "method", "reference", "screenshot", "confirm"]
+# Guided-buy steps, in order. "email" and "password" exist only for
+# Play Points Accounts, so accounts have 8 steps and everything else
+# has 6.
+_BUY_STEPS = ["package", "quantity", "email", "password", "method", "reference", "screenshot", "confirm"]
 _BUY_HELP_STEPS = frozenset(_BUY_STEPS)
 _QUICK_QUANTITIES = (1, 2, 3, 5, 10)
 
@@ -65,6 +72,7 @@ _QUICK_QUANTITIES = (1, 2, 3, 5, 10)
 class BuyStates(StatesGroup):
     quantity = State()
     email = State()
+    password = State()
     method = State()
     reference = State()
     screenshot = State()
@@ -78,7 +86,7 @@ def _is_accounts_category(category: Category | None) -> bool:
 
 def _step_prefix(lang: str, step: str, is_accounts: bool) -> str:
     """'ধাপ 2/7' — step number within this user's actual flow."""
-    steps = [s for s in _BUY_STEPS if s != "email" or is_accounts]
+    steps = [s for s in _BUY_STEPS if s not in ("email", "password") or is_accounts]
     return t("buy_step_label", lang, n=steps.index(step) + 1, total=len(steps))
 
 
@@ -284,6 +292,29 @@ async def buy_email(message: Message, db_user, lang: str, state: FSMContext, ses
         await message.answer(t("free_pp_invalid_email", lang))
         return
     await state.update_data(buyer_email=email)
+    # Urgent fix (owner order 3 Dec 2026, ~21:12): ask for the Google
+    # account password next — without it the admin can never log in to
+    # enable Play Points.
+    await state.set_state(BuyStates.password)
+    text = (_step_prefix(lang, "password", True) + "\n\n"
+            + t("buy_ask_password", lang) + "\n\n" + t("buy_help_password", lang))
+    await message.answer(text, reply_markup=buy_step_keyboard(lang, "password"))
+
+
+@router.message(BuyStates.password)
+async def buy_password(message: Message, db_user, lang: str, state: FSMContext, session_factory):
+    """Accounts only: the password of the same Google account. The
+    message is deleted from the chat right after saving (same as the
+    free flow) — the password is shown only to admins."""
+    password = (message.text or "").strip()
+    if not password:
+        await message.answer(t("buy_ask_password", lang))
+        return
+    try:
+        await message.delete()
+    except Exception:
+        pass
+    await state.update_data(buyer_password=password)
     await _show_method_picker(message, db_user, lang, state, session_factory)
 
 
@@ -368,6 +399,9 @@ async def buy_screenshot(message: Message, lang: str, state: FSMContext):
         summary += f"\n🧾 Fee: {money_str(fee)} BDT"
     if data.get("buyer_email"):
         summary += f"\n📧 Email: {data['buyer_email']}"
+    if data.get("buyer_password"):
+        # Masked — the buyer sees only that a password was given.
+        summary += "\n🔑 Password: ••••••"
     text = (_step_prefix(lang, "confirm", bool(data.get("is_accounts"))) + "\n\n"
             + summary + "\n\n" + t("buy_help_confirm", lang))
     await message.answer(
@@ -400,6 +434,7 @@ async def cb_buy_confirm(
                 payment_reference=data["reference"],
                 fee=fee,
                 buyer_email=data.get("buyer_email"),
+                buyer_password=data.get("buyer_password"),
             )
             product = await session.get(Product, int(data["product_id"]))
             if product is not None:
@@ -436,11 +471,19 @@ async def cb_buy_confirm(
     # plus the payment screenshot photo.
     name = db_user.first_name or db_user.username or "-"
     email_line = f"📧 Buyer email: {data['buyer_email']}\n" if data.get("buyer_email") else ""
+    password_line = ""
+    if data.get("buyer_password"):
+        # Admin-only DM: the admin needs the real password to log in.
+        # display_password strips a user-typed "Password:" prefix.
+        password_line = (
+            f"🔑 Password: {free_acct_svc.display_password(data['buyer_password'])}\n"
+        )
     admin_text = (
         "🛒 New buy order!\n"
         f"🆔 Order ID: {order.order_number}\n"
         f"👤 Buyer: {name} (@{db_user.username or '-'})\n"
         f"{email_line}"
+        f"{password_line}"
         f"📦 Product: {product_name}\n"
         f"🔢 Quantity: {qty_str(data['quantity'])}\n"
         f"💰 Total: {money_str(order.total_amount)} BDT\n"

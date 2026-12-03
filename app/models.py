@@ -332,6 +332,12 @@ class Order(Base, TimestampMixin):
     # Guided buy (owner order 2 Dec 2026): the Google email the buyer
     # wants the Play Points account delivered to. Asked only for the
     # Play Points Accounts category; NULL for other buys.
+    buyer_password: Mapped[str | None] = mapped_column(String(320))
+    # Urgent fix (owner order 3 Dec 2026, ~21:12): the buy flow asked
+    # for the email only, so the admin could never log in to enable
+    # Play Points. Asked right after the email, only for Play Points
+    # Accounts. Stored plaintext BY DESIGN (the admin needs it to log
+    # in) and shown only to admins; the chat message is deleted at once.
     admin_note: Mapped[str | None] = mapped_column(Text)
     coupon_code: Mapped[str | None] = mapped_column(String(32))
 

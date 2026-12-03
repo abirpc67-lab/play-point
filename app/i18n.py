@@ -213,8 +213,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bn": "👉 bKash বা Nagad-এ tap করো — যেটা দিয়ে টাকা পাঠাবে।",
     },
     "buy_help_reference": {
-        "en": "👉 TrxID is the transaction ID of your payment.\n• bKash app → Transaction History → open that payment → you will see a 10-character ID (like AB12CD34EF).\n• Nagad is the same — 8–10 characters.\nCopy it and send it here.",
-        "bn": "👉 TrxID হলো তোমার পেমেন্টের transaction ID।\n• bKash app → Transaction History → ওই payment-টা খুললে ১০ অক্ষরের ID দেখবে (যেমন AB12CD34EF)।\n• Nagad-ও একই — ৮–১০ অক্ষর।\nCopy করে এখানে পাঠাও।",
+        "en": "👉 TrxID is the transaction ID of your payment.\n• bKash app → Transaction History → open that payment → you will see a 10-character ID (like XXXXXXXXXX).\n• Nagad is the same — 8–10 characters.\nCopy it and send it here.",
+        "bn": "👉 TrxID হলো তোমার পেমেন্টের transaction ID।\n• bKash app → Transaction History → ওই payment-টা খুললে ১০ অক্ষরের ID দেখবে (যেমন XXXXXXXXXX)।\n• Nagad-ও একই — ৮–১০ অক্ষর।\nCopy করে এখানে পাঠাও।",
     },
     "buy_help_screenshot": {
         "en": "👉 Take a screenshot of the payment confirmation screen (bKash / Nagad) and send the photo here.",
@@ -227,6 +227,14 @@ STRINGS: dict[str, dict[str, str]] = {
     "buy_ask_email": {
         "en": "📧 Send your own Google email — the Play Points account will be delivered to this email:",
         "bn": "📧 তোমার নিজের Google email পাঠাও — Play Points account এই email-এ দেওয়া হবে:",
+    },
+    "buy_ask_password": {
+        "en": "🔑 Now send that Google account's password.\n\nOnly the admin sees it — he will log in once on his own phone to turn on Play Points. Your password message will be deleted right after I save it.",
+        "bn": "🔑 এখন ওই Google account-এর password পাঠাও।\n\nশুধু admin দেখবে — সে নিজের ফোনে একবার login করে Play Points on করবে। Password-এর message-টা save করার পরেই delete করে দিবো।",
+    },
+    "buy_help_password": {
+        "en": "👉 Send the password of the same Google account — the admin needs it once to log in and turn on Play Points.",
+        "bn": "👉 একই Google account-এর password পাঠাও — admin একবার login করে Play Points on করার জন্য এটা লাগবে।",
     },
     "duplicate_blocked": {
         "en": "⚠️ You already have a pending order like this. Please wait for the admin or cancel it first.",
