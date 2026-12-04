@@ -77,6 +77,9 @@
   <li class="step-{{ state }}">{% if state == "done" %}✅ {% elif state == "current" %}👉 {% else %}○ {% endif %}{{ label }}</li>
   {% endfor %}
 </ol>
+{% if free_account.perks_enabled %}
+<p>⚠️ <strong>Perks ON আছে (২০ টাকা)</strong> — ফোনে setup করার সময় Play Points Perks-ও ON করো। TrxID + screenshot যাচাই করে তবেই approve করো।</p>
+{% endif %}
 <h2>🔑 Code চাই — Google যা code চায়</h2>
 {% if free_account.code_value %}
 <p>✅ Code পাওয়া গেছে: <strong>{{ free_account.code_value }}</strong></p>

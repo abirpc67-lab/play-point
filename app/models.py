@@ -531,6 +531,17 @@ class FreeAccountRequest(Base, TimestampMixin):
     password_incorrect: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     password_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     password_incorrect_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Play Points Perks (owner order 4 Dec 2026): optional add-on, 20 BDT
+    # one-time. The user picks it BEFORE confirm in the free flow, pays
+    # by TrxID + screenshot, and the admin verifies that payment at the
+    # same approval step as the account (approve -> perks approved,
+    # reject -> perks rejected). perks_status: none | pending |
+    # approved | rejected. The proof photo is stored as perks_<id>.jpg.
+    perks_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    perks_fee_bdt: Mapped[Decimal | None] = mapped_column(Numeric(19, 4))
+    perks_reference: Mapped[str | None] = mapped_column(String(128))
+    perks_proof_path: Mapped[str | None] = mapped_column(String(512))
+    perks_status: Mapped[str] = mapped_column(String(16), default="none", nullable=False)
 
     user: Mapped["User"] = relationship("User")
     product: Mapped["Product"] = relationship("Product")

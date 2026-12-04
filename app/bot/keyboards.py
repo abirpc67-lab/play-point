@@ -87,6 +87,48 @@ def free_items_keyboard(lang: str) -> InlineKeyboardMarkup:
     ])
 
 
+def free_perks_keyboard(lang: str, fee: str) -> InlineKeyboardMarkup:
+    """Play Points Perks choice (owner order 4 Dec 2026): pay the
+    one-time fee to turn Perks ON, or continue completely free.
+    Cancel drops the whole free-account flow — no request is created."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text=t("free_pp_perks_on_button", lang, fee=fee),
+            callback_data="free:pp:perks:on",
+        )],
+        [InlineKeyboardButton(
+            text=t("free_pp_perks_off_button", lang),
+            callback_data="free:pp:perks:off",
+        )],
+        [InlineKeyboardButton(text=t("cancel", lang), callback_data="free:pp:cancel")],
+    ])
+
+
+def free_perks_method_keyboard(lang: str, methods: list) -> InlineKeyboardMarkup:
+    """Payment method picker for the Perks fee. Back returns to the
+    Perks choice (the email + password are kept in FSM state)."""
+    rows = [
+        [InlineKeyboardButton(
+            text=f"💳 {m.name}",
+            callback_data=f"free:pp:perks:m:{m.id}")]
+        for m in methods
+    ]
+    rows.append([
+        InlineKeyboardButton(text=t("back", lang), callback_data="free:pp:perks:back"),
+        InlineKeyboardButton(text=t("cancel", lang), callback_data="free:pp:cancel"),
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def free_perks_payment_keyboard(lang: str) -> InlineKeyboardMarkup:
+    """TrxID / screenshot steps of the Perks payment. Back returns to
+    the Perks choice; Cancel drops the whole free-account flow."""
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=t("back", lang), callback_data="free:pp:perks:back"),
+        InlineKeyboardButton(text=t("cancel", lang), callback_data="free:pp:cancel"),
+    ]])
+
+
 def order_created_keyboard(lang: str, order_number: str | None = None, amount: str | None = None, amount_label: str = "Payout") -> InlineKeyboardMarkup:
     """Order-created reply: a DM Admin button (message the admin about this
     order) above Home. The button opens the admin chat with a pre-filled

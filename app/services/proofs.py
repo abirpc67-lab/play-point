@@ -31,7 +31,8 @@ def tmp_proof_filename(file_unique_id: str) -> str:
 
 
 def proof_filename(kind: str, record_id: int) -> str:
-    """Final filename for a stored proof: ``order_12.jpg`` / ``deposit_7.jpg``."""
+    """Final filename for a stored proof: ``order_12.jpg`` /
+    ``deposit_7.jpg`` / ``perks_3.jpg`` (Play Points Perks payment)."""
     return f"{kind}_{int(record_id)}.jpg"
 
 
@@ -43,7 +44,7 @@ def is_proof_filename(name: str) -> bool:
     if ext.lower() not in ("jpg", "jpeg", "png"):
         return False
     kind, _, record = base.partition("_")
-    return kind in ("order", "deposit", "tmp") and record.replace("-", "").replace("_", "").isalnum()
+    return kind in ("order", "deposit", "perks", "tmp") and record.replace("-", "").replace("_", "").isalnum()
 
 
 def pick_photo(message) -> object | None:

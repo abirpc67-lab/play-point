@@ -417,3 +417,461 @@ async def test_auto_detect_ignores_code_without_pending_request(session_factory)
     await free_items_h.msg_free_pp_code_auto(msg, user, "en", session_factory, state)
     assert msg.deleted is False
     assert msg.answers == []
+
+# ------------------------------------------------------------------ Perks
+# Play Points Perks (owner order 4 Dec 2026): optional 20 BDT one-time
+# add-on in the free flow — offered after the password, before confirm.
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+
+from app.services import proofs as proofs_svc
+
+
+def test_perks_fee_constant():
+    """Perks is 20 BDT ONE-TIME (owner order 4 Dec 2026 — not weekly)."""
+    assert free_acct_svc.PERKS_FEE_BDT == Decimal("20")
+
+
+async def test_create_request_with_perks(session_factory):
+    user, product = await _seed(session_factory)
+    async with session_factory() as s:
+        req = await free_acct_svc.create_request(
+            s, user, product.id, "a@gmail.com", "pw123", perks_reference="AB12CD34EF")
+        assert req.status == "pending"
+        assert req.perks_enabled is True
+        assert req.perks_status == "pending"
+        assert req.perks_fee_bdt == Decimal("20")
+        assert req.perks_reference == "AB12CD34EF"
+        assert req.perks_proof_path is None
+
+
+async def test_create_request_with_perks_bad_reference(session_factory):
+    """A bad Perks TrxID is refused like any payment reference."""
+    user, product = await _seed(session_factory)
+    async with session_factory() as s:
+        with pytest.raises(ValidationError, match="reference must be"):
+            await free_acct_svc.create_request(
+                s, user, product.id, "a@gmail.com", "pw123", perks_reference="TOOLONG123456")
+        with pytest.raises(ValidationError, match="reference must be"):
+            await free_acct_svc.create_request(
+                s, user, product.id, "a@gmail.com", "pw123", perks_reference="ONLYLETTERS")
+
+
+async def test_create_request_without_perks_defaults(session_factory):
+    """No reference means no Perks — defaults stay off."""
+    user, product = await _seed(session_factory)
+    async with session_factory() as s:
+        req = await free_acct_svc.create_request(s, user, product.id, "a@gmail.com", "pw123")
+        assert req.perks_enabled is False
+        assert req.perks_status == "none"
+        assert req.perks_fee_bdt is None
+        assert req.perks_reference is None
+
+
+async def test_perks_status_on_approve(session_factory):
+    """Approve verifies the Perks payment at the same step (owner
+    order 4 Dec 2026) — a pending Perks payment is approved with the
+    account."""
+    user, product = await _seed(session_factory)
+    async with session_factory() as s:
+        req = await free_acct_svc.create_request(
+            s, user, product.id, "a@gmail.com", "pw123", perks_reference="AB12CD34EF")
+        await free_acct_svc.mark_logged_out(s, req.id, 8502501681)
+        approved = await free_acct_svc.approve_request(s, req.id, 8502501681)
+        assert approved.status == "approved"
+        assert approved.perks_status == "approved"
+
+
+async def test_perks_status_on_reject(session_factory):
+    """A bad Perks payment means the whole request is rejected — the
+    Perks payment is rejected with it, and the user may retry."""
+    user, product = await _seed(session_factory)
+    async with session_factory() as s:
+        req = await free_acct_svc.create_request(
+            s, user, product.id, "a@gmail.com", "pw123", perks_reference="AB12CD34EF")
+        rejected = await free_acct_svc.reject_request(s, req.id, 8502501681)
+        assert rejected.status == "rejected"
+        assert rejected.perks_status == "rejected"
+        # Rejected: a retry is allowed (one-free rule is pending/approved).
+        req2 = await free_acct_svc.create_request(s, user, product.id, "a@gmail.com", "pw123")
+        assert req2.perks_enabled is False
+
+
+def test_perks_proof_filename():
+    assert proofs_svc.proof_filename("perks", 7) == "perks_7.jpg"
+    assert proofs_svc.is_proof_filename("perks_7.jpg") is True
+    assert proofs_svc.is_proof_filename("perks_7.png") is True
+    assert proofs_svc.is_proof_filename("perks_7.exe") is False
+    assert proofs_svc.is_proof_filename("../perks_7.jpg") is False
+    assert proofs_svc.is_proof_filename("order_3.jpg") is True
+
+
+def test_build_free_account_text_with_perks():
+    """Group post: a paid Perks add-on shows the fee — never 'FREE'
+    for a payment that actually happened."""
+    text = group_posts_svc.build_free_account_text(
+        ref="FA-3", country_name="🇺🇸 USA",
+        buyer_name="Rahim", buyer_telegram_id=771,
+        perks_fee_bdt=Decimal("20"),
+    )
+    assert "🎁 Perks : ON" in text
+    assert "💰 Total : 20.00 BDT" in text
+    assert "FREE" not in text
+
+
+class _FakeCallbackMessage:
+    def __init__(self, bot=None):
+        self.bot = bot
+        self.edited: list = []
+        self.answers: list = []
+
+    async def edit_text(self, text, reply_markup=None, **kwargs):
+        self.edited.append((text, reply_markup))
+
+    async def answer(self, text, reply_markup=None, **kwargs):
+        self.answers.append((text, reply_markup))
+
+
+class _FakeCallback:
+    def __init__(self, data, bot=None):
+        self.data = data
+        self.bot = bot
+        self.message = _FakeCallbackMessage(bot)
+        self.answered: list = []
+        self.from_user = SimpleNamespace(id=771, username="buyerone", first_name="Test")
+
+    async def answer(self, text=None, show_alert=False, **kwargs):
+        self.answered.append((text, show_alert))
+
+
+class _FakeDownloadBot:
+    """Fake bot that 'downloads' a photo by file_id and records DMs."""
+
+    def __init__(self):
+        self.downloaded: list = []
+        self.sent_messages: list = []
+        self.sent_photos: list = []
+
+    async def download(self, file_id, destination=None, **kwargs):
+        self.downloaded.append((file_id, destination))
+        Path(destination).write_bytes(b"fake-jpg")
+
+    async def send_message(self, chat_id, text, **kwargs):
+        self.sent_messages.append((chat_id, text))
+
+    async def send_photo(self, chat_id, photo, caption=None, **kwargs):
+        self.sent_photos.append((chat_id, caption))
+
+
+async def _perks_state(session_factory, **extra):
+    """FSM state preloaded as if the user finished country + email +
+    password in the free USA flow."""
+    user, product = await _seed(session_factory)
+    state = _FakeState()
+    state.data = {
+        "product_id": product.id,
+        "product_name": "🇺🇸 USA Play Credit",
+        "email": "a@gmail.com",
+        "password": "pw123",
+        **extra,
+    }
+    return user, product, state
+
+
+async def test_perks_offer_after_password(session_factory):
+    """Password saved -> Perks offer (step 4/৫), NOT straight to
+    confirm. The password message is deleted, as before."""
+    from app.bot.handlers import free_items as free_items_h  # noqa: PLC0415
+
+    user, product = await _seed(session_factory)
+    state = _FakeState()
+    state.data = {"product_id": product.id, "product_name": "🇺🇸 USA",
+                  "email": "a@gmail.com"}
+    msg = _FakeCodeMessage("secretpw", None)
+    await free_items_h.msg_free_pp_password(msg, "en", state)
+    assert msg.deleted is True
+    assert state.data.get("_state") == free_items_h.FreeAccountStates.perks
+    assert any("Perks" in a for a in msg.answers)
+    assert any("ধাপ 4/5" in a for a in msg.answers)
+    assert any("20.00" in a for a in msg.answers)
+
+
+async def test_perks_off_goes_to_confirm(session_factory):
+    """'Continue free' -> confirm summary, step 5/৫, Perks OFF."""
+    from app.bot.handlers import free_items as free_items_h  # noqa: PLC0415
+
+    user, product, state = await _perks_state(session_factory)
+    cb = _FakeCallback("free:pp:perks:off")
+    await free_items_h.cb_free_pp_perks_off(cb, "en", state)
+    assert state.data.get("_state") == free_items_h.FreeAccountStates.confirm
+    assert len(cb.message.edited) == 1
+    text = cb.message.edited[0][0]
+    assert "ধাপ 5/5" in text
+    assert "Perks: ❌ OFF" in text
+    assert "a@gmail.com" in text
+
+
+async def test_perks_on_method_picker(session_factory):
+    """Perks ON -> payment method picker for the 20 BDT fee."""
+    from app.bot.handlers import free_items as free_items_h  # noqa: PLC0415
+    from tests.conftest import make_method  # noqa: PLC0415
+
+    user, product, state = await _perks_state(session_factory)
+    async with session_factory() as s:
+        method = await make_method(s, "bKash", "01326630510")
+        await s.commit()
+        method_id = method.id
+    cb = _FakeCallback("free:pp:perks:on")
+    await free_items_h.cb_free_pp_perks_on(cb, "en", session_factory, state)
+    assert state.data.get("_state") == free_items_h.FreeAccountStates.perks_method
+    assert len(cb.message.edited) == 1
+    text, kb = cb.message.edited[0]
+    assert "ধাপ 4/5" in text
+    assert "bKash" in str(kb.inline_keyboard)
+
+
+async def test_perks_method_shows_send_money_card(session_factory):
+    """Method picked -> Send Money card: 20.00 BDT, method + number."""
+    from app.bot.handlers import free_items as free_items_h  # noqa: PLC0415
+    from tests.conftest import make_method  # noqa: PLC0415
+
+    user, product, state = await _perks_state(session_factory)
+    async with session_factory() as s:
+        method = await make_method(s, "Nagad", "01326630510")
+        await s.commit()
+        method_id = method.id
+    cb = _FakeCallback(f"free:pp:perks:m:{method_id}")
+    await free_items_h.cb_free_pp_perks_method(cb, "en", session_factory, state)
+    assert state.data.get("_state") == free_items_h.FreeAccountStates.perks_reference
+    assert state.data.get("perks_method_id") == method_id
+    text = cb.message.edited[0][0]
+    assert "20.00 BDT" in text
+    assert "Nagad" in text
+    assert "01326630510" in text
+
+
+async def test_perks_reference_validation(session_factory):
+    """TrxID validated like buy/deposit; invalid re-prompts, valid
+    moves to the screenshot step."""
+    from app.bot.handlers import free_items as free_items_h  # noqa: PLC0415
+
+    user, product, state = await _perks_state(session_factory)
+    state.data["perks_method_id"] = 1
+    msg = _FakeCodeMessage("bad", None)
+    await free_items_h.msg_free_pp_perks_reference(msg, "en", state, session_factory)
+    assert state.data.get("_state") != free_items_h.FreeAccountStates.perks_screenshot
+    assert any("Invalid reference" in a for a in msg.answers)
+    msg2 = _FakeCodeMessage("AB12CD34EF", None)
+    await free_items_h.msg_free_pp_perks_reference(msg2, "en", state, session_factory)
+    assert state.data.get("_state") == free_items_h.FreeAccountStates.perks_screenshot
+    assert state.data.get("perks_reference") == "AB12CD34EF"
+    assert any("screenshot" in a.lower() or "স্ক্রিনশট" in a for a in msg2.answers)
+
+
+async def test_perks_screenshot_goes_to_confirm(session_factory):
+    """Screenshot -> confirm summary shows Perks ON + TrxID."""
+    from app.bot.handlers import free_items as free_items_h  # noqa: PLC0415
+
+    user, product, state = await _perks_state(
+        session_factory, perks_reference="AB12CD34EF", perks_method_id=1)
+    state.data["_state"] = free_items_h.FreeAccountStates.perks_screenshot
+    msg = _FakeCodeMessage("", None)
+    msg.photo = [SimpleNamespace(file_id="FILE123", file_unique_id="u1")]
+    await free_items_h.msg_free_pp_perks_screenshot(msg, "en", state)
+    assert state.data.get("_state") == free_items_h.FreeAccountStates.confirm
+    assert state.data.get("perks_photo_file_id") == "FILE123"
+    assert state.data.get("perks_enabled") is True
+    text = msg.answers[0]
+    assert "Perks: ✅ ON" in text
+    assert "AB12CD34EF" in text
+    assert "যাচাই বাকি" in text or "pending verification" in text
+
+
+async def test_perks_screenshot_requires_photo(session_factory):
+    """Text instead of a photo -> re-prompt, no confirm."""
+    from app.bot.handlers import free_items as free_items_h  # noqa: PLC0415
+
+    user, product, state = await _perks_state(
+        session_factory, perks_reference="AB12CD34EF", perks_method_id=1)
+    msg = _FakeCodeMessage("not a photo", None)
+    msg.photo = None
+    await free_items_h.msg_free_pp_perks_screenshot(msg, "en", state)
+    assert state.data.get("_state") != free_items_h.FreeAccountStates.confirm
+    assert any("screenshot" in a.lower() or "স্ক্রিনশট" in a for a in msg.answers)
+
+
+async def test_perks_back_returns_to_offer(session_factory):
+    """Back from a payment step -> Perks choice again, email +
+    password kept, no request created."""
+    from app.bot.handlers import free_items as free_items_h  # noqa: PLC0415
+
+    user, product, state = await _perks_state(
+        session_factory, perks_reference="AB12CD34EF", perks_method_id=1)
+    cb = _FakeCallback("free:pp:perks:back")
+    await free_items_h.cb_free_pp_perks_back(cb, "en", state)
+    assert state.data.get("_state") == free_items_h.FreeAccountStates.perks
+    assert state.data.get("email") == "a@gmail.com"
+    assert state.data.get("password") == "pw123"
+    assert state.data.get("perks_reference") is None
+    assert any("Perks" in t for t, _ in cb.message.edited)
+
+
+async def test_confirm_with_perks_creates_request_and_proof(tmp_path, monkeypatch, session_factory):
+    """Confirm with Perks ON: request created with perks fields, the
+    screenshot downloaded as perks_<id>.jpg, admin DM carries the
+    Perks line + TrxID with the photo attached."""
+    from app.bot.handlers import free_items as free_items_h  # noqa: PLC0415
+
+    monkeypatch.setattr(proofs_svc, "proof_dir", lambda: tmp_path)
+    user, product, state = await _perks_state(
+        session_factory, perks_enabled=True, perks_reference="AB12CD34EF",
+        perks_photo_file_id="FILE123", perks_method_id=1)
+    bot = _FakeDownloadBot()
+    cb = _FakeCallback("free:pp:confirm", bot=bot)
+    admin_texts = []
+    admin_photos = []
+
+    async def fake_notify(bot_, text, **kwargs):
+        admin_texts.append(text)
+
+    async def fake_notify_photo(bot_, photo_path, caption, **kwargs):
+        admin_photos.append((str(photo_path), caption))
+
+    monkeypatch.setattr(free_items_h, "notify_admins", fake_notify)
+    monkeypatch.setattr(free_items_h, "notify_admins_with_photo", fake_notify_photo)
+    await free_items_h.cb_free_pp_confirm(cb, user, "en", session_factory, state)
+    assert state.cleared is True
+    assert bot.downloaded == [("FILE123", tmp_path / "perks_1.jpg")]
+    assert (tmp_path / "perks_1.jpg").exists()
+    async with session_factory() as s:
+        req = await free_acct_svc.get_request(s, 1)
+        assert req is not None
+        assert req.perks_enabled is True
+        assert req.perks_status == "pending"
+        assert req.perks_reference == "AB12CD34EF"
+        assert req.perks_fee_bdt == Decimal("20")
+        assert req.perks_proof_path == "perks_1.jpg"
+    assert admin_texts == []
+    assert len(admin_photos) == 1
+    assert "Perks: ✅ ON" in admin_photos[0][1]
+    assert "AB12CD34EF" in admin_photos[0][1]
+    assert "perks_1.jpg" in admin_photos[0][0]
+
+
+async def test_confirm_without_perks_unchanged(tmp_path, monkeypatch, session_factory):
+    """Confirm with Perks OFF: plain request, no proof download, plain
+    text admin DM with the Perks OFF line."""
+    from app.bot.handlers import free_items as free_items_h  # noqa: PLC0415
+
+    monkeypatch.setattr(proofs_svc, "proof_dir", lambda: tmp_path)
+    user, product, state = await _perks_state(session_factory, perks_enabled=False)
+    bot = _FakeDownloadBot()
+    cb = _FakeCallback("free:pp:confirm", bot=bot)
+    admin_texts = []
+    admin_photos = []
+
+    async def fake_notify(bot_, text, **kwargs):
+        admin_texts.append(text)
+
+    async def fake_notify_photo(bot_, photo_path, caption, **kwargs):
+        admin_photos.append((str(photo_path), caption))
+
+    monkeypatch.setattr(free_items_h, "notify_admins", fake_notify)
+    monkeypatch.setattr(free_items_h, "notify_admins_with_photo", fake_notify_photo)
+    await free_items_h.cb_free_pp_confirm(cb, user, "en", session_factory, state)
+    assert bot.downloaded == []
+    assert admin_photos == []
+    assert len(admin_texts) == 1
+    assert "Perks: ❌ OFF" in admin_texts[0]
+    async with session_factory() as s:
+        req = await free_acct_svc.get_request(s, 1)
+        assert req.perks_enabled is False
+        assert req.perks_status == "none"
+
+
+async def test_web_free_account_detail_shows_perks(tmp_path, monkeypatch):
+    """Dashboard detail: Perks field + TrxID + proof photo + the
+    'turn Perks ON during setup' reminder."""
+    monkeypatch.setattr(proofs_svc, "proof_dir", lambda: tmp_path)
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        user, product = await _seed(factory)
+        async with factory() as s:
+            req = await free_acct_svc.create_request(
+                s, user, product.id, "a@gmail.com", "pw123", perks_reference="AB12CD34EF")
+            req.perks_proof_path = "perks_1.jpg"
+            await s.commit()
+            req_id = req.id
+        (tmp_path / "perks_1.jpg").write_bytes(b"fake-jpg")
+        resp = client.get(f"/free-accounts/{req_id}")
+        assert resp.status_code == 200, resp.text
+        assert "🎁 Perks" in resp.text
+        assert "AB12CD34EF" in resp.text
+        assert "20.00 BDT" in resp.text
+        assert "যাচাই বাকি" in resp.text
+        assert "/proofs/perks_1.jpg" in resp.text
+        assert "Perks ON আছে" in resp.text
+        resp = client.get("/proofs/perks_1.jpg")
+        assert resp.status_code == 200
+        assert resp.content == b"fake-jpg"
+    finally:
+        await eng.dispose()
+
+
+async def test_web_free_account_approve_with_perks(tmp_path):
+    """Approve with Perks: perks_status flips to approved, the user DM
+    mentions Perks, and the group post shows the 20 BDT total."""
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        user, product = await _seed(factory)
+        async with factory() as s:
+            req = await free_acct_svc.create_request(
+                s, user, product.id, "a@gmail.com", "pw123", perks_reference="AB12CD34EF")
+            await s.commit()
+            req_id = req.id
+        resp = client.post(f"/free-accounts/{req_id}/logged-out", follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        resp = client.post(f"/free-accounts/{req_id}/approve", follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        async with factory() as s:
+            fresh = await free_acct_svc.get_request(s, req_id)
+            assert fresh.status == "approved"
+            assert fresh.perks_status == "approved"
+        assert "and Perks" in fake.sent[0][1]
+        assert "Perks : ON" in fake.sent[1][1]
+        assert "20.00 BDT" in fake.sent[1][1]
+    finally:
+        await eng.dispose()
+
+
+async def test_web_free_account_reject_with_reason(tmp_path):
+    """Reject with a reason (e.g. bad Perks payment): the reason is
+    stored, shown on the detail page, and told to the user."""
+    fake = _FakeBot()
+    client, factory, eng = await _web_client_with_bot(tmp_path, fake)
+    try:
+        user, product = await _seed(factory)
+        async with factory() as s:
+            req = await free_acct_svc.create_request(
+                s, user, product.id, "a@gmail.com", "pw123", perks_reference="AB12CD34EF")
+            await s.commit()
+            req_id = req.id
+        resp = client.post(
+            f"/free-accounts/{req_id}/reject",
+            data={"reason": "Perks payment ভুল"}, follow_redirects=False)
+        assert resp.status_code == 303, resp.text
+        assert len(fake.sent) == 1
+        assert "Perks payment ভুল" in fake.sent[0][1]
+        async with factory() as s:
+            fresh = await free_acct_svc.get_request(s, req_id)
+            assert fresh.status == "rejected"
+            assert fresh.perks_status == "rejected"
+            assert fresh.review_note == "Perks payment ভুল"
+        resp = client.get(f"/free-accounts/{req_id}")
+        assert resp.status_code == 200, resp.text
+        assert "Perks payment ভুল" in resp.text
+    finally:
+        await eng.dispose()

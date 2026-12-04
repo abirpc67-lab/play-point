@@ -18,6 +18,12 @@ admin DM / dashboard, logs in on his own phone, enables Play Points,
 then approves from the dashboard. One free account per user, enforced
 in the service. The password message is deleted from the chat right
 after it is saved, and the password is shown only to admins.
+
+Play Points Perks (owner order 4 Dec 2026): optional add-on, 20 BDT
+one-time, offered AFTER the password and BEFORE confirm (step 4 of 5).
+The user either pays by TrxID + screenshot (method -> reference ->
+screenshot -> confirm) or continues free. The admin verifies the Perks
+payment at the same approval step as the account.
 """
 from __future__ import annotations
 
@@ -27,17 +33,23 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from app.bot.handlers.common import answer_or_edit, notify_admins
+from app.bot.handlers.common import answer_or_edit, notify_admins, notify_admins_with_photo
 from app.bot.keyboards import (
     admin_request_keyboard,
     back_home_keyboard,
     free_items_keyboard,
+    free_perks_keyboard,
+    free_perks_method_keyboard,
+    free_perks_payment_keyboard,
 )
 from app.i18n import t
-from app.models import Product, User
+from app.models import PaymentMethod, Product, User
 from app.security import ValidationError
 from app.services import free_accounts as free_acct_svc
+from app.services import payments as payments_svc
 from app.services import products as products_svc
+from app.services import proofs as proofs_svc
+from app.utils import money_str
 
 AVIRA_TRIAL_URL = "https://campaigns.avira.com/en/crm/trial/prime-trial-3m"
 
@@ -47,9 +59,23 @@ router = Router()
 class FreeAccountStates(StatesGroup):
     email = State()
     password = State()
+    perks = State()  # choosing Perks ON (20 BDT) or continue free
+    perks_method = State()  # payment method picker for the Perks fee
+    perks_reference = State()  # TrxID for the Perks fee
+    perks_screenshot = State()  # payment screenshot for the Perks fee
     confirm = State()
     waiting_code = State()  # user is sending the login code the admin asked for
     new_password = State()  # user is sending a NEW password after a wrong one
+
+
+# The free-account flow, in order (owner order 4 Dec 2026): Perks is
+# step 4, between the password and confirm.
+_FREE_STEPS = ["country", "email", "password", "perks", "confirm"]
+
+
+def _free_step_prefix(lang: str, step: str) -> str:
+    """'ধাপ 2/৫' — step number in the 5-step free-account flow."""
+    return t("buy_step_label", lang, n=_FREE_STEPS.index(step) + 1, total=len(_FREE_STEPS))
 
 
 def _looks_like_email(text: str) -> bool:
@@ -114,7 +140,8 @@ async def cb_free_playpoints(
     rows += back_home_keyboard(lang).inline_keyboard
     await state.clear()
     await answer_or_edit(
-        callback, t("free_pp_choose_country", lang),
+        callback,
+        _free_step_prefix(lang, "country") + "\n\n" + t("free_pp_choose_country", lang),
         InlineKeyboardMarkup(inline_keyboard=rows),
     )
 
@@ -157,7 +184,11 @@ async def cb_free_pp_country(
         return
     await state.update_data(product_id=product.id, product_name=product.name)
     await state.set_state(FreeAccountStates.email)
-    await answer_or_edit(callback, t("free_pp_ask_email", lang), back_home_keyboard(lang))
+    await answer_or_edit(
+        callback,
+        _free_step_prefix(lang, "email") + "\n\n" + t("free_pp_ask_email", lang),
+        back_home_keyboard(lang),
+    )
 
 
 @router.message(FreeAccountStates.email)
@@ -168,7 +199,9 @@ async def msg_free_pp_email(message: Message, lang: str, state: FSMContext):
         return
     await state.update_data(email=email)
     await state.set_state(FreeAccountStates.password)
-    await message.answer(t("free_pp_ask_password", lang))
+    await message.answer(
+        _free_step_prefix(lang, "password") + "\n\n" + t("free_pp_ask_password", lang)
+    )
 
 
 @router.message(FreeAccountStates.password)
@@ -183,13 +216,47 @@ async def msg_free_pp_password(message: Message, lang: str, state: FSMContext):
     except Exception:
         pass
     await state.update_data(password=password)
-    await state.set_state(FreeAccountStates.confirm)
-    data = await state.get_data()
+    # Perks (owner order 4 Dec 2026): the optional add-on is offered
+    # AFTER the password and BEFORE confirm — never straight to confirm.
+    await state.set_state(FreeAccountStates.perks)
+    await _show_perks_offer(message, lang, state)
+
+
+async def _show_perks_offer(target, lang: str, state: FSMContext) -> None:
+    """Step 4/৫ — the optional Perks add-on. Back here from any later
+    Perks/payment step keeps the email + password in FSM state."""
+    await state.set_state(FreeAccountStates.perks)
+    await state.update_data(perks_enabled=False, perks_reference=None,
+                            perks_photo_file_id=None, perks_method_id=None)
     text = (
+        _free_step_prefix(lang, "perks") + "\n\n"
+        + t("free_pp_perks_offer", lang, fee=money_str(free_acct_svc.PERKS_FEE_BDT))
+    )
+    await answer_or_edit(
+        target, text,
+        free_perks_keyboard(lang, fee=money_str(free_acct_svc.PERKS_FEE_BDT)),
+    )
+
+
+async def _show_free_confirm(target, lang: str, state: FSMContext) -> None:
+    """Step 5/৫ — the confirm summary. The Perks line shows whether
+    the user paid the one-time fee (payment still pending verification)
+    or is taking the account completely free."""
+    data = await state.get_data()
+    perks_on = bool(data.get("perks_enabled"))
+    if perks_on:
+        perks_line = t("free_pp_confirm_perks_on", lang,
+                       fee=money_str(free_acct_svc.PERKS_FEE_BDT))
+        perks_line += f"\n🔢 TrxID: {data.get('perks_reference', '—')}"
+    else:
+        perks_line = t("free_pp_confirm_perks_off", lang)
+    text = (
+        _free_step_prefix(lang, "confirm") + "\n\n"
         f"{t('free_pp_confirm_title', lang)}\n\n"
         f"🌍 Country: {data.get('product_name', '—')}\n"
         f"📧 Email: {data.get('email', '—')}\n"
-        f"🔑 Password: ••••••\n\n"
+        f"🔑 Password: ••••••\n"
+        f"{perks_line}\n\n"
         f"{t('free_pp_confirm_note', lang)}"
     )
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -197,7 +264,105 @@ async def msg_free_pp_password(message: Message, lang: str, state: FSMContext):
          InlineKeyboardButton(text="❌ Cancel", callback_data="free:pp:cancel")],
         *back_home_keyboard(lang).inline_keyboard,
     ])
-    await message.answer(text, reply_markup=keyboard)
+    await state.set_state(FreeAccountStates.confirm)
+    await answer_or_edit(target, text, reply_markup=keyboard)
+
+
+@router.callback_query(F.data == "free:pp:perks:off")
+async def cb_free_pp_perks_off(callback: CallbackQuery, lang: str, state: FSMContext):
+    """Continue free — no Perks, straight to confirm as before."""
+    await state.update_data(perks_enabled=False)
+    await _show_free_confirm(callback, lang, state)
+
+
+@router.callback_query(F.data == "free:pp:perks:on")
+async def cb_free_pp_perks_on(
+    callback: CallbackQuery, lang: str, session_factory, state: FSMContext,
+):
+    """Perks ON — pick a payment method for the 20 BDT one-time fee."""
+    async with session_factory() as session:
+        methods = await payments_svc.list_payment_methods(session)
+    if not methods:
+        await state.clear()
+        await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
+        return
+    await state.set_state(FreeAccountStates.perks_method)
+    text = (
+        _free_step_prefix(lang, "perks") + "\n\n"
+        + ("Choose a payment method:" if lang == "en" else "পেমেন্ট মাধ্যম বেছে নিন:")
+    )
+    await answer_or_edit(
+        callback, text, free_perks_method_keyboard(lang, methods),
+    )
+
+
+@router.callback_query(F.data == "free:pp:perks:back")
+async def cb_free_pp_perks_back(callback: CallbackQuery, lang: str, state: FSMContext):
+    """Back to the Perks choice from any Perks/payment step — the email
+    + password stay in FSM state, and no request is created."""
+    await _show_perks_offer(callback, lang, state)
+
+
+@router.callback_query(F.data.startswith("free:pp:perks:m:"))
+async def cb_free_pp_perks_method(
+    callback: CallbackQuery, lang: str, session_factory, state: FSMContext,
+):
+    """Payment method picked — show the Send Money card for the 20 BDT
+    Perks fee (same theme as buy/deposit), then ask for the TrxID."""
+    method_id = int(callback.data.split(":")[4])
+    async with session_factory() as session:
+        method = await session.get(PaymentMethod, method_id)
+    if method is None:
+        await callback.answer(t("not_found", lang), show_alert=True)
+        return
+    await state.update_data(perks_method_id=method_id)
+    await state.set_state(FreeAccountStates.perks_reference)
+    text = (
+        _free_step_prefix(lang, "perks") + "\n\n"
+        + t(
+            "enter_payment_ref", lang,
+            amount=money_str(free_acct_svc.PERKS_FEE_BDT),
+            method=method.name,
+            account=method.account_number,
+        )
+    )
+    await answer_or_edit(callback, text, free_perks_payment_keyboard(lang))
+
+
+@router.message(FreeAccountStates.perks_reference)
+async def msg_free_pp_perks_reference(message: Message, lang: str, state: FSMContext, session_factory):
+    """TrxID for the Perks fee — validated exactly like buy/deposit
+    (8-10 letters+digits). A reused TrxID only warns; the admin
+    decides at approval."""
+    from app.security import validate_reference  # noqa: PLC0415
+    try:
+        reference = validate_reference(message.text or "")
+    except ValidationError:
+        await message.answer(t("free_pp_invalid_reference", lang))
+        return
+    async with session_factory() as session:
+        if await payments_svc.reference_used(session, reference):
+            await message.answer(t("duplicate_reference_warning", lang))
+    await state.update_data(perks_reference=reference)
+    await state.set_state(FreeAccountStates.perks_screenshot)
+    text = (
+        _free_step_prefix(lang, "perks") + "\n\n"
+        + t("free_pp_perks_ask_screenshot", lang)
+    )
+    await message.answer(text, reply_markup=free_perks_payment_keyboard(lang))
+
+
+@router.message(FreeAccountStates.perks_screenshot)
+async def msg_free_pp_perks_screenshot(message: Message, lang: str, state: FSMContext):
+    """Payment screenshot for the Perks fee. The photo's file_id is
+    kept in FSM state — the file is downloaded only AFTER the request
+    is created, so it lands as perks_<id>.jpg and is never orphaned."""
+    photo = proofs_svc.pick_photo(message)
+    if photo is None:
+        await message.answer(t("invalid_screenshot", lang))
+        return
+    await state.update_data(perks_enabled=True, perks_photo_file_id=photo.file_id)
+    await _show_free_confirm(message, lang, state)
 
 
 @router.callback_query(F.data == "free:pp:confirm")
@@ -205,31 +370,77 @@ async def cb_free_pp_confirm(
     callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext,
 ):
     data = await state.get_data()
+    # Stale-button guard: FSM state is in-memory, so a Confirm tapped
+    # after a restart must fail gracefully. With Perks ON, the TrxID
+    # and the screenshot file_id must both be present.
+    perks_enabled = bool(data.get("perks_enabled"))
+    required = ("product_id", "email", "password")
+    if perks_enabled:
+        required += ("perks_reference", "perks_photo_file_id", "perks_method_id")
+    if not all(k in data for k in required):
+        await state.clear()
+        await answer_or_edit(callback, t("session_expired", lang), back_home_keyboard(lang))
+        return
     try:
         async with session_factory() as session:
             req = await free_acct_svc.create_request(
                 session, db_user, int(data["product_id"]),
                 data["email"], data["password"],
+                perks_reference=data.get("perks_reference") if perks_enabled else None,
             )
     except (ValidationError, KeyError, ValueError) as exc:
         await state.clear()
         await answer_or_edit(callback, f"❌ {exc}", back_home_keyboard(lang))
         return
+    # The request exists now — download the Perks screenshot as
+    # perks_<id>.jpg. A failed download never breaks the request: the
+    # admin still sees the TrxID and can ask the user to resend it.
+    proof_name = None
+    if perks_enabled:
+        try:
+            dest = proofs_svc.proof_dir() / proofs_svc.proof_filename("perks", req.id)
+            await callback.bot.download(data["perks_photo_file_id"], destination=dest)
+            proof_name = dest.name
+        except Exception:
+            proof_name = None
+        if proof_name:
+            async with session_factory() as session:
+                fresh = await free_acct_svc.get_request(session, req.id)
+                if fresh is not None:
+                    fresh.perks_proof_path = proof_name
+                    await session.commit()
     await state.clear()
     await answer_or_edit(callback, t("free_pp_created", lang), back_home_keyboard(lang))
     name = db_user.first_name or db_user.username or "-"
+    if perks_enabled:
+        perks_line = (
+            f"🎁 Perks: ✅ ON — {money_str(free_acct_svc.PERKS_FEE_BDT)} BDT "
+            f"(⏳ payment pending verification)\n"
+            f"🔢 Perks TrxID: {data.get('perks_reference', '—')}\n"
+        )
+    else:
+        perks_line = "🎁 Perks: ❌ OFF — Free\n"
     admin_text = (
         f"🎮 New free Play Points account request FA-{req.id}\n"
         f"👤 {name} (@{db_user.username or '-'})\n"
         f"🆔 {db_user.telegram_id}\n"
         f"🌍 Country: {data.get('product_name', '—')}\n"
         f"📧 Email: {req.email}\n"
-        f"🔑 Password: {req.password}"
+        f"🔑 Password: {req.password}\n"
+        f"{perks_line}"
     )
-    await notify_admins(
-        callback.bot, admin_text, session_factory=session_factory,
-        reply_markup=admin_request_keyboard("fa", req.id),
-    )
+    if perks_enabled and proof_name:
+        admin_text += "📷 Perks payment screenshot attached."
+        await notify_admins_with_photo(
+            callback.bot, proofs_svc.proof_dir() / proof_name, admin_text,
+            reply_markup=admin_request_keyboard("fa", req.id),
+            session_factory=session_factory,
+        )
+    else:
+        await notify_admins(
+            callback.bot, admin_text, session_factory=session_factory,
+            reply_markup=admin_request_keyboard("fa", req.id),
+        )
 
 
 @router.callback_query(F.data == "free:pp:cancel")

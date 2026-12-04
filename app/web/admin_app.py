@@ -1755,19 +1755,41 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         password_display = free_acct_svc.display_password(req.password)
         if req.password_incorrect:
             password_display += f" ❌ WRONG (attempts: {req.password_attempts})"
+        # Play Points Perks (owner order 4 Dec 2026): the optional
+        # 20 BDT one-time add-on — status + TrxID on one line; the
+        # payment screenshot shows below via proof_image.
+        if req.perks_enabled:
+            if req.perks_status == "approved":
+                perks_state = "✅ যাচাই হয়েছে"
+            elif req.perks_status == "rejected":
+                perks_state = "❌ বাতিল"
+            else:
+                perks_state = "⏳ যাচাই বাকি"
+            perks_display = (
+                f"✅ ON — {money_str(req.perks_fee_bdt)} BDT "
+                f"(TrxID: {req.perks_reference or '—'}, {perks_state})"
+            )
+        else:
+            perks_display = "❌ OFF — Free"
         fields = [("ID", f"FA-{req.id}"), ("User", _user_label(user)),
                   ("Telegram ID", user.telegram_id),
                   ("Country", product.name if product else "—"),
                   ("Email", req.email), ("Password", password_display),
+                  ("🎁 Perks", perks_display),
                   ("Code", code_display),
                   ("Logged out", "✅ Yes" if req.logged_out else "❌ Not yet"),
                   ("Status", _status_text(req.status)), ("Created", _fmt(req.created_at))]
+        if req.status == "rejected" and req.review_note:
+            fields.append(("Rejection reason", req.review_note))
         if req.status == "pending":
             fields.append(("⏳ Waiting", _waiting_str(req.created_at)))
         actions = [("👤 User profile", f"/users/{user.id}", False)]
+        reject_form = None
         if req.status == "pending":
-            actions += [("Approve", f"/free-accounts/{req.id}/approve", True),
-                        ("Reject", f"/free-accounts/{req.id}/reject", True)]
+            # Approve stays a 1-tap button; Reject lives in its own form
+            # below so the admin can add the reason with it.
+            actions += [("Approve", f"/free-accounts/{req.id}/approve", True)]
+            reject_form = {"action": f"/free-accounts/{req.id}/reject"}
         steps = [
             ("1 · Request received", "done"),
             ("2 · Code" + (" — received ✅" if req.code_received_at
@@ -1786,9 +1808,14 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             "password_incorrect": req.password_incorrect,
             "password_attempts": req.password_attempts,
             "ready_messages": ready_messages,
+            "perks_enabled": bool(req.perks_enabled),
+            "perks_status": req.perks_status or "none",
         }
         return render(request, "detail.html", title=f"Free Account FA-{req.id}",
                       fields=fields, actions=actions, error=error,
+                      proof_image=f"/proofs/{req.perks_proof_path}" if req.perks_proof_path else None,
+                      proof_title="Perks payment screenshot · Perks পেমেন্টের স্ক্রিনশট",
+                      reject_form=reject_form,
                       free_account=free_account if req.status == "pending" else None)
 
     @app.post("/free-accounts/{req_id}/approve")
@@ -1806,12 +1833,15 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             return await free_account_detail(request, req_id, error=str(exc))
         await _notify_user(
             req.user_id, "🎉 Your free Play Points account is ready! "
-            "The admin enabled Play Points on your account.")
+            "The admin enabled Play Points"
+            + (" and Perks" if req.perks_enabled else "")
+            + " on your account.")
         await group_posts_svc.post_free_account_approved(
             bot, req_id=req.id,
             country_name=product.name if product else "Play Points",
             buyer_name=(user.first_name or user.username) if user else None,
             buyer_telegram_id=user.telegram_id if user else None,
+            perks_fee_bdt=req.perks_fee_bdt if req.perks_enabled else None,
         )
         if back:
             return RedirectResponse(_with_param(back, "msg", f"Free account FA-{req_id} approved"), status_code=303)
@@ -1912,19 +1942,31 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             _with_param(f"/free-accounts/{req_id}", "msg", msg), status_code=303)
 
     @app.post("/free-accounts/{req_id}/reject")
-    async def free_account_reject(request: Request, req_id: int, next: str = Form("")):
+    async def free_account_reject(request: Request, req_id: int, next: str = Form(""),
+                                  reason: str = Form("")):
         tid = await require_perm(request, "finance.approve")
         back = _safe_next(next)
         try:
             async with session_factory() as session:
+                req = await free_acct_svc.get_request(session, req_id)
+                if req is None:
+                    raise ValueError("request not found")
+                if req.status != "pending":
+                    raise AlreadyProcessedError(f"request already {req.status}")
+                # A bad Perks payment means the whole request is rejected
+                # — the reason is stored and told to the user, who may
+                # retry the free request.
+                req.review_note = (reason or "").strip() or None
                 req = await free_acct_svc.reject_request(session, req_id, tid)
         except (ValueError, AlreadyProcessedError) as exc:
             if back:
                 return RedirectResponse(_with_param(back, "error", str(exc)), status_code=303)
             return await free_account_detail(request, req_id, error=str(exc))
-        await _notify_user(
-            req.user_id, "❌ Your free Play Points account request was rejected. "
-            "You can try again with correct details.")
+        dm = ("❌ Your free Play Points account request was rejected. "
+              "You can try again with correct details.")
+        if reason.strip():
+            dm += f" Reason: {reason.strip()}"
+        await _notify_user(req.user_id, dm)
         if back:
             return RedirectResponse(_with_param(back, "msg", f"Free account FA-{req_id} rejected"), status_code=303)
         return RedirectResponse(

@@ -12,11 +12,12 @@ be retried — no free account was delivered.
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 
 from sqlalchemy import select
 
 from app.models import FreeAccountRequest, Product
-from app.security import AlreadyProcessedError, ValidationError
+from app.security import AlreadyProcessedError, ValidationError, validate_reference
 from app.utils import utcnow
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -25,6 +26,13 @@ _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # country costs 50 BDT — the Buy Play Points Account price.
 FREE_COUNTRY = "USA"
 PAID_ACCOUNT_PRICE_BDT = "50"
+
+# Play Points Perks (owner order 4 Dec 2026): optional add-on in the
+# free flow — 20 BDT ONE-TIME (not weekly), paid by TrxID + screenshot
+# before confirm. The admin verifies the payment at the same approval
+# step as the account.
+PERKS_FEE_BDT = Decimal("20")
+PERKS_STATUSES = ("none", "pending", "approved", "rejected")
 
 
 def display_password(password: str | None) -> str:
@@ -94,9 +102,18 @@ async def has_active_request(session, user_id: int) -> bool:
     return result.scalar_one_or_none() is not None
 
 
-async def create_request(session, user, product_id: int, email: str, password: str) -> FreeAccountRequest:
+async def create_request(session, user, product_id: int, email: str, password: str,
+                         perks_reference: str | None = None,
+                         perks_fee_bdt: Decimal | None = None) -> FreeAccountRequest:
     """Create a pending request. Raises ValidationError on a bad email /
-    empty password, or when the user already has an active request."""
+    empty password, or when the user already has an active request.
+
+    Perks (owner order 4 Dec 2026): pass perks_reference (TrxID) to
+    turn the optional Perks add-on ON — the reference is validated
+    like any payment (8-10 letters+digits), the fee defaults to the
+    20 BDT one-time Perks fee, and perks_status starts 'pending' until
+    the admin verifies the payment at approval. No reference means no
+    Perks (perks_status 'none')."""
     email = (email or "").strip()
     password = (password or "").strip()
     if not _EMAIL_RE.match(email):
@@ -105,8 +122,19 @@ async def create_request(session, user, product_id: int, email: str, password: s
         raise ValidationError("password is required")
     if await has_active_request(session, user.id):
         raise ValidationError("you already have a free account request")
+    perks_enabled = False
+    perks_status = "none"
+    perks_fee = None
+    reference = (perks_reference or "").strip() or None
+    if reference is not None:
+        reference = validate_reference(reference)
+        perks_enabled = True
+        perks_status = "pending"
+        perks_fee = Decimal(perks_fee_bdt) if perks_fee_bdt is not None else PERKS_FEE_BDT
     req = FreeAccountRequest(
         user_id=user.id, product_id=product_id, email=email, password=password,
+        perks_enabled=perks_enabled, perks_fee_bdt=perks_fee,
+        perks_reference=reference, perks_status=perks_status,
     )
     session.add(req)
     await session.commit()
@@ -136,6 +164,11 @@ async def approve_request(session, req_id: int, reviewer_tid: int) -> FreeAccoun
             "log out of the account on your phone"
         )
     req.status = "approved"
+    # Perks (owner order 4 Dec 2026): the admin verifies the Perks
+    # payment at this same approval step — a pending Perks payment is
+    # approved together with the account.
+    if req.perks_enabled and req.perks_status == "pending":
+        req.perks_status = "approved"
     req.reviewed_by = reviewer_tid
     req.reviewed_at = utcnow()
     await session.commit()
@@ -149,6 +182,11 @@ async def reject_request(session, req_id: int, reviewer_tid: int) -> FreeAccount
     if req.status != "pending":
         raise AlreadyProcessedError(f"request already {req.status}")
     req.status = "rejected"
+    # Perks (owner order 4 Dec 2026): a bad Perks payment means the
+    # whole request is rejected — the Perks payment is rejected with
+    # it, and the user may retry the free request.
+    if req.perks_enabled and req.perks_status == "pending":
+        req.perks_status = "rejected"
     req.reviewed_by = reviewer_tid
     req.reviewed_at = utcnow()
     await session.commit()

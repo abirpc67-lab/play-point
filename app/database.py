@@ -118,6 +118,13 @@ async def ensure_free_account_columns(engine: AsyncEngine | None = None) -> None
         ("password_incorrect", "BOOLEAN"),
         ("password_attempts", "INTEGER"),
         ("password_incorrect_at", "DATETIME"),
+        # Play Points Perks (owner order 4 Dec 2026): optional 20 BDT
+        # one-time add-on, paid by TrxID + screenshot before confirm.
+        ("perks_enabled", "BOOLEAN"),
+        ("perks_fee_bdt", "NUMERIC(19, 4)"),
+        ("perks_reference", "VARCHAR(128)"),
+        ("perks_proof_path", "VARCHAR(512)"),
+        ("perks_status", "VARCHAR(16)"),
     )
     async with eng.begin() as conn:
         if eng.dialect.name == "sqlite":
@@ -125,7 +132,12 @@ async def ensure_free_account_columns(engine: AsyncEngine | None = None) -> None
             existing = {row[1] for row in rows}
             for column, col_type in columns:
                 if column not in existing:
-                    default = " DEFAULT 0" if column in ("logged_out", "password_incorrect", "password_attempts") else ""
+                    if column in ("logged_out", "password_incorrect", "password_attempts", "perks_enabled"):
+                        default = " DEFAULT 0"
+                    elif column == "perks_status":
+                        default = " DEFAULT 'none'"
+                    else:
+                        default = ""
                     await conn.execute(
                         text(f"ALTER TABLE free_account_requests ADD COLUMN {column} {col_type}{default}")
                     )

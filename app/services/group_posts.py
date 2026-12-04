@@ -156,17 +156,28 @@ def build_free_account_text(
     buyer_name: str | None = None,
     buyer_telegram_id: int | None = None,
     when: datetime | None = None,
+    perks_fee_bdt: Decimal | None = None,
 ) -> str:
     """Announcement for an approved free Play Points account, same Satu
     Digital layout as the payment posts (owner order 1 Dec 14:05: post
     to the Main group like the earlier posts, and to the Payment Proof
-    group too). No price — it was free."""
+    group too). No price — it was free.
+
+    Perks (owner order 4 Dec 2026): when the user paid the one-time
+    Perks fee, the Total shows it (never 'FREE' for a paid add-on)
+    and a Perks line is added."""
     lines = [
         "🎁 Free Play Points Account",
         SEP,
         f"👤 User : {mask_buyer(buyer_name, buyer_telegram_id)}",
         f"🛍️ Product : {country_name} Play Points Account",
-        "💰 Total : FREE",
+    ]
+    if perks_fee_bdt is not None:
+        lines.append("🎁 Perks : ON")
+        lines.append(f"💰 Total : {money_str(perks_fee_bdt)} BDT")
+    else:
+        lines.append("💰 Total : FREE")
+    lines += [
         f"🆔 Ref ID : {ref}",
         SEP,
         f"📅 {dhaka_long_str(when)}",
@@ -181,6 +192,7 @@ async def post_free_account_approved(
     country_name: str,
     buyer_name: str | None = None,
     buyer_telegram_id: int | None = None,
+    perks_fee_bdt: Decimal | None = None,
 ) -> bool:
     """Post the free-account approval to BOTH groups — Main & Support
     and Payment Proof — same text, retry once per group. Never raises;
@@ -191,6 +203,7 @@ async def post_free_account_approved(
     text = build_free_account_text(
         ref=f"FA-{req_id}", country_name=country_name,
         buyer_name=buyer_name, buyer_telegram_id=buyer_telegram_id,
+        perks_fee_bdt=perks_fee_bdt,
     )
     ok = True
     for chat_id in (main_group_chat_id(), payment_proof_group_id()):
