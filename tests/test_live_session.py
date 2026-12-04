@@ -145,7 +145,7 @@ async def test_logging_bot_skips_groups_and_unknown_users(session_factory, monke
 
     monkeypatch.setattr(Bot, "send_message", fake_send)
     bot = LoggingBot(token=TOKEN, session_factory=session_factory)
-    await bot.send_message(-5167898134, "group post, never logged")
+    await bot.send_message(-1006095775950, "group post, never logged")
     await bot.send_message(999999, "no such user in the db")
     async with session_factory() as s:
         assert await messages_svc.list_conversations(s) == []

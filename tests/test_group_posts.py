@@ -15,7 +15,7 @@ from aiogram.types import FSInputFile
 
 from app.services import group_posts as group_posts_svc
 
-PROOF_GROUP = -5167898134  # PLAY POINT | Payment Proof (fallback default)
+PROOF_GROUP = -1006095775950  # PLAY POINT | Payment Proof (fallback default)
 
 
 class FakeBot:

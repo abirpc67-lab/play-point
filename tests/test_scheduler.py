@@ -81,7 +81,7 @@ async def test_weekly_totals_on_sunday_21(session_factory):
                      scheduler_last_daily_report="2026-12-06")
     ran = await scheduler_svc.tick_once(fake, session_factory, _settings(), _at(sunday, 21, 5))
     assert ran == ["weekly_totals"]
-    assert any(chat == -5167898134 and "Weekly Totals" in text for chat, text in fake.sent)
+    assert any(chat == -1006095775950 and "Weekly Totals" in text for chat, text in fake.sent)
 
 
 async def test_pileup_alert_and_cooldown(session_factory):

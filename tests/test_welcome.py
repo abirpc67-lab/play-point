@@ -58,7 +58,7 @@ async def test_welcome_dm_only_to_joiner():
 
 
 async def test_welcome_ignores_other_groups():
-    msg = FakeWelcomeMessage(-5167898134, [_member(771, "Rahim")])  # Payment Proof
+    msg = FakeWelcomeMessage(-1006095775950, [_member(771, "Rahim")])  # Payment Proof
     await welcome_h.welcome_new_members(msg)
     assert msg.bot.dms == []
     assert msg.sent == []

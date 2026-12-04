@@ -87,13 +87,13 @@ class Settings:
 
         Approved orders/deposits are auto-posted there. Defaults to the
         first force-join group (the Payment Proof group) when the env var
-        is unset, else -5167898134."""
+        is unset, else -1006095775950."""
         raw = os.getenv("PAYMENT_PROOF_CHAT_ID", "").strip()
         if raw.lstrip("-").isdigit():
             return int(raw)
         if self.force_join_chat_ids:
             return self.force_join_chat_ids[0]
-        return -5167898134
+        return -1006095775950
 
     def __repr__(self) -> str:  # never leak the token in logs
         token = "***SET***" if self.bot_token else "***MISSING***"

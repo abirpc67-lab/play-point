@@ -23,7 +23,7 @@ from app.services import group_posts as group_posts_svc
 from app.services import users as users_svc
 from tests.test_bot_handlers import FakeCallback, FakeState
 
-PROOF_GROUP = -5167898134  # PLAY POINT | Payment Proof
+PROOF_GROUP = -1006095775950  # PLAY POINT | Payment Proof
 MAIN_GROUP = -5362892194  # PLAY POINT | Main & Support — must NEVER get the post
 
 

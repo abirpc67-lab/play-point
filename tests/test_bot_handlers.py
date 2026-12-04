@@ -310,7 +310,7 @@ async def test_start_unverified_user_sees_join_screen(monkeypatch, session, sess
     from app.bot.handlers import join as join_h  # noqa: PLC0415
     from app.config import get_settings  # noqa: PLC0415
     from app.services import users as users_svc  # noqa: PLC0415
-    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-1006095775950,-5362892194")
     get_settings.cache_clear()
     try:
         user, _ = await users_svc.get_or_create_user(session, 609, "joiner", "Joiner")
@@ -338,7 +338,7 @@ async def test_start_unverified_user_sees_join_screen(monkeypatch, session, sess
 async def test_start_verified_user_goes_to_dashboard(monkeypatch, session, session_factory, fake_state):
     from app.config import get_settings  # noqa: PLC0415
     from app.services import users as users_svc  # noqa: PLC0415
-    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-1006095775950,-5362892194")
     get_settings.cache_clear()
     try:
         user, _ = await users_svc.get_or_create_user(session, 610, "verified", "Verified")
@@ -359,7 +359,7 @@ async def test_start_verified_user_goes_to_dashboard(monkeypatch, session, sessi
 async def test_start_admin_bypasses_join(monkeypatch, session, session_factory, fake_state):
     from app.config import get_settings  # noqa: PLC0415
     from app.services import users as users_svc  # noqa: PLC0415
-    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-1006095775950,-5362892194")
     monkeypatch.setenv("ADMIN_IDS", "8502501681")
     get_settings.cache_clear()
     try:
@@ -380,11 +380,11 @@ async def test_verify_join_success_marks_verified(monkeypatch, session, session_
     from app.bot.handlers import join as join_h  # noqa: PLC0415
     from app.config import get_settings  # noqa: PLC0415
     from app.services import users as users_svc  # noqa: PLC0415
-    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-1006095775950,-5362892194")
     get_settings.cache_clear()
     try:
         user, _ = await users_svc.get_or_create_user(session, 611, "joiner2", "Joiner2")
-        bot = FakeBot({-5167898134: "member", -5362892194: "member"})
+        bot = FakeBot({-1006095775950: "member", -5362892194: "member"})
         cb = FakeCallback("join:verify", user_id=611, bot=bot)
         await join_h.cb_verify_join(
             cb, db_user=user, lang="en", session_factory=session_factory
@@ -407,12 +407,12 @@ async def test_verify_join_with_language_set_goes_to_dashboard(monkeypatch, sess
     from app.bot.handlers import join as join_h  # noqa: PLC0415
     from app.config import get_settings  # noqa: PLC0415
     from app.services import users as users_svc  # noqa: PLC0415
-    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-1006095775950,-5362892194")
     get_settings.cache_clear()
     try:
         user, _ = await users_svc.get_or_create_user(session, 614, "joiner5", "Joiner5")
         await users_svc.set_language(session, user, "bn")
-        bot = FakeBot({-5167898134: "member", -5362892194: "member"})
+        bot = FakeBot({-1006095775950: "member", -5362892194: "member"})
         cb = FakeCallback("join:verify", user_id=614, bot=bot)
         await join_h.cb_verify_join(
             cb, db_user=user, lang="bn", session_factory=session_factory
@@ -432,11 +432,11 @@ async def test_verify_join_missing_one_group(monkeypatch, session, session_facto
     from app.bot.handlers import join as join_h  # noqa: PLC0415
     from app.config import get_settings  # noqa: PLC0415
     from app.services import users as users_svc  # noqa: PLC0415
-    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-1006095775950,-5362892194")
     get_settings.cache_clear()
     try:
         user, _ = await users_svc.get_or_create_user(session, 612, "joiner3", "Joiner3")
-        bot = FakeBot({-5167898134: "member", -5362892194: "left"})
+        bot = FakeBot({-1006095775950: "member", -5362892194: "left"})
         cb = FakeCallback("join:verify", user_id=612, bot=bot)
         await join_h.cb_verify_join(
             cb, db_user=user, lang="en", session_factory=session_factory
@@ -454,11 +454,11 @@ async def test_verify_join_check_failure_alerts(monkeypatch, session, session_fa
     from app.bot.handlers import join as join_h  # noqa: PLC0415
     from app.config import get_settings  # noqa: PLC0415
     from app.services import users as users_svc  # noqa: PLC0415
-    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-1006095775950,-5362892194")
     get_settings.cache_clear()
     try:
         user, _ = await users_svc.get_or_create_user(session, 613, "joiner4", "Joiner4")
-        bot = FakeBot({-5167898134: RuntimeError("boom")})
+        bot = FakeBot({-1006095775950: RuntimeError("boom")})
         cb = FakeCallback("join:verify", user_id=613, bot=bot)
         await join_h.cb_verify_join(
             cb, db_user=user, lang="en", session_factory=session_factory
@@ -721,14 +721,14 @@ async def test_missing_groups_and_leave_guard(session, session_factory, monkeypa
     from app.config import get_settings  # noqa: PLC0415
     from app.services import users as users_svc  # noqa: PLC0415
     from types import SimpleNamespace  # noqa: PLC0415
-    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-5167898134,-5362892194")
+    monkeypatch.setenv("FORCE_JOIN_CHAT_IDS", "-1006095775950,-5362892194")
     get_settings.cache_clear()
     try:
-        bot = FakeBot({-5167898134: "member", -5362892194: "member"})
+        bot = FakeBot({-1006095775950: "member", -5362892194: "member"})
         assert await join_h.missing_groups(bot, 680) == []
-        bot_left = FakeBot({-5167898134: "left", -5362892194: "member"})
+        bot_left = FakeBot({-1006095775950: "left", -5362892194: "member"})
         assert await join_h.missing_groups(bot_left, 680) == ["Payment Proof"]
-        bot_err = FakeBot({-5167898134: Exception("boom"), -5362892194: "member"})
+        bot_err = FakeBot({-1006095775950: Exception("boom"), -5362892194: "member"})
         assert await join_h.missing_groups(bot_err, 680) is None
 
         # Leave-guard: a verified user who left a group is blocked and
