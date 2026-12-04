@@ -237,6 +237,26 @@ class FreeVpnStock(Base, TimestampMixin):
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class FreeItemClaim(Base, TimestampMixin):
+    """One row = one user claimed a free item (Avira, owner order
+    4 Dec 2026). Avira is auto-approved — no admin step — so the
+    claim itself is the record and the Payment Proof group post is
+    the proof. One claim per user per item, FOREVER: the unique
+    constraint on (user_id, item_key) enforces one Avira ever, not
+    one per day. A second tap shows "already claimed" and posts
+    nothing."""
+
+    __tablename__ = "free_item_claims"
+    __table_args__ = (
+        UniqueConstraint("user_id", "item_key", name="uq_free_item_claim_user_item"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    item_key: Mapped[str] = mapped_column(String(64), default="avira", nullable=False)
+    # avira (only item for now; keyed so more free items can reuse it)
+
+
 class PaymentMethod(Base, TimestampMixin):
     __tablename__ = "payment_methods"
 

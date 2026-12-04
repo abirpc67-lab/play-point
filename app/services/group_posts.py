@@ -185,6 +185,71 @@ def build_free_account_text(
     return "\n".join(lines)
 
 
+def build_free_item_claim_text(
+    *,
+    ref: str,
+    item_name: str,
+    buyer_name: str | None = None,
+    buyer_telegram_id: int | None = None,
+    when: datetime | None = None,
+) -> str:
+    """Announcement for a claimed free item (Avira, owner order
+    4 Dec 2026), same Satu Digital layout as the payment posts.
+    No price — it was free."""
+    lines = [
+        "🎁 Free Item Claimed",
+        SEP,
+        f"👤 User : {mask_buyer(buyer_name, buyer_telegram_id)}",
+        f"🛍️ Item : {item_name}",
+        "💰 Total : FREE",
+        f"🆔 Ref ID : {ref}",
+        SEP,
+        f"📅 {dhaka_long_str(when)}",
+    ]
+    return "\n".join(lines)
+
+
+async def post_free_item_claimed(
+    bot,
+    *,
+    claim_id: int,
+    item_name: str,
+    buyer_name: str | None = None,
+    buyer_telegram_id: int | None = None,
+) -> bool:
+    """Post a free-item claim to the Payment Proof group ONLY
+    (owner order 4 Dec 2026 — never the Main group). Same
+    best-effort rule as the other group posts: retry once after 2s,
+    log every attempt, never raise — a failed post must never break
+    the claim or the user's confirmation."""
+    if bot is None:
+        logger.warning("group free-item claim post skipped (claim=%s): no bot", claim_id)
+        return False
+    text = build_free_item_claim_text(
+        ref=f"AVIRA-{claim_id}", item_name=item_name,
+        buyer_name=buyer_name, buyer_telegram_id=buyer_telegram_id,
+    )
+    try:
+        chat_id = payment_proof_group_id()
+        for attempt in (1, 2):
+            try:
+                await bot.send_message(chat_id, text)
+                logger.info(
+                    "group free-item claim post sent (claim=%s chat=%s attempt=%s)",
+                    claim_id, chat_id, attempt)
+                return True
+            except Exception:  # noqa: BLE001 — retry once, then give up
+                logger.warning(
+                    "group free-item claim post failed (claim=%s chat=%s attempt=%s)",
+                    claim_id, chat_id, attempt, exc_info=True)
+                if attempt == 1:
+                    await asyncio.sleep(2)
+        return False
+    except Exception:  # noqa: BLE001 — group post must never break claims
+        logger.warning("group free-item claim post failed (claim=%s)", claim_id, exc_info=True)
+        return False
+
+
 async def post_free_account_approved(
     bot,
     *,

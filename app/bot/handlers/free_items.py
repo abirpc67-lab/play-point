@@ -9,6 +9,13 @@ browsers (tested 30 Nov 19:05-19:15). The stock system (FreeVpnStock
 table + free_vpn service) stays dormant in the background and can be
 re-enabled if the owner stocks accounts later.
 
+Avira claim (owner order 4 Dec 2026): the link flow never tells the
+bot anyone took it, so the card has a "✅ Avira নিয়েছি" button — one
+tap records the claim (FreeItemClaim, one per user FOREVER), auto-
+approves it (no admin step, no admin DM) and auto-posts to the
+Payment Proof group ONLY. A second tap shows "already claimed" and
+posts nothing.
+
 Free Play Points Account (owner order 1 Dec 14:05, USA-only 1 Dec 14:49):
 the user picks one of the 6 Play Credit countries, gives a Google email
 + password. FREE is USA-only — any other country costs 50 BDT and the
@@ -46,6 +53,8 @@ from app.i18n import t
 from app.models import PaymentMethod, Product, User
 from app.security import ValidationError
 from app.services import free_accounts as free_acct_svc
+from app.services import free_items as free_items_svc
+from app.services import group_posts as group_posts_svc
 from app.services import payments as payments_svc
 from app.services import products as products_svc
 from app.services import proofs as proofs_svc
@@ -101,6 +110,8 @@ async def cb_free_items_menu(callback: CallbackQuery, lang: str, state: FSMConte
 async def cb_free_avira(callback: CallbackQuery, lang: str):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=t("free_trial_link", lang), url=AVIRA_TRIAL_URL)],
+        [InlineKeyboardButton(text=t("free_avira_claim_button", lang),
+                              callback_data="free:avira:claimed")],
         *back_home_keyboard(lang).inline_keyboard,
     ])
     await answer_or_edit(
@@ -115,6 +126,36 @@ async def cb_free_avira_claim_legacy(callback: CallbackQuery, lang: str):
     """Old 🛒 কিনুন buttons from messages sent before the link flow
     (30 Nov 18:58 card) now open the Avira link card instead of dying."""
     await cb_free_avira(callback, lang)
+
+
+@router.callback_query(F.data == "free:avira:claimed")
+async def cb_free_avira_claimed(
+    callback: CallbackQuery, db_user, lang: str, session_factory,
+):
+    """Avira claim (owner order 4 Dec 2026): the user finished the
+    Avira signup and taps "✅ Avira নিয়েছি". One claim per user,
+    FOREVER — a second tap shows "already claimed" and posts
+    nothing. Auto-approve: no admin DM, no approval queue. The
+    claim auto-posts to the Payment Proof group ONLY (best effort —
+    a failed post never breaks the claim or the confirmation)."""
+    async with session_factory() as session:
+        claim = await free_items_svc.record_claim(session, db_user)
+    if claim is None:
+        await answer_or_edit(
+            callback, t("free_avira_already_claimed", lang), back_home_keyboard(lang),
+        )
+        return
+    await answer_or_edit(
+        callback, t("free_avira_claimed", lang), back_home_keyboard(lang),
+    )
+    name = db_user.first_name or db_user.username or "-"
+    await group_posts_svc.post_free_item_claimed(
+        callback.bot,
+        claim_id=claim.id,
+        item_name=t("free_item_avira", lang),
+        buyer_name=name,
+        buyer_telegram_id=db_user.telegram_id,
+    )
 
 
 @router.callback_query(F.data == "free:playpoints")
