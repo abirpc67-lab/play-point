@@ -210,6 +210,9 @@ async def deposit_amount(message: Message, lang: str, state: FSMContext, session
     if amount is None:
         await message.answer(t("invalid_amount", lang))
         return
+    if amount < payments_svc.MIN_DEPOSIT_BDT:
+        await message.answer(t("deposit_minimum", lang))
+        return
     data = await state.get_data()
     async with session_factory() as session:
         method = await session.get(PaymentMethod, int(data["method_id"]))

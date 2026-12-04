@@ -23,6 +23,7 @@ from app.services.wallet import get_or_create_wallet
 from app.utils import to_decimal
 
 MIN_WITHDRAWAL_BDT = Decimal("10")  # owner order 1 Dec 2026: minimum withdrawal 10 BDT
+MIN_DEPOSIT_BDT = Decimal("10")  # owner order 4 Dec 2026: minimum deposit 10 BDT
 
 
 async def reference_used(session, reference: str) -> bool:
@@ -75,6 +76,8 @@ async def create_deposit_request(
     amount = to_decimal(amount)
     if amount <= 0:
         raise ValidationError("deposit amount must be positive")
+    if amount < MIN_DEPOSIT_BDT:
+        raise ValidationError("minimum deposit is 10 BDT")
     method = await session.get(PaymentMethod, payment_method_id)
     if method is None or not method.is_active:
         raise ValidationError("payment method not found or inactive")

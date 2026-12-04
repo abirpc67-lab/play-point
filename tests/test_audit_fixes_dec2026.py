@@ -562,3 +562,40 @@ def test_free_attempt_used_bangla_past_tense():
 
     assert "করেছেন" in t("free_attempt_used", "bn")
     assert "করছেন" not in t("free_attempt_used", "bn")
+
+
+async def test_deposit_minimum_rejected_at_amount_step(session, session_factory, fake_state):
+    """Owner order 4 Dec 2026: minimum deposit 10 BDT (matches the
+    withdrawal minimum). Below-minimum amounts fail fast at the amount
+    step with a friendly message — the user stays in the amount step
+    and nothing is stored."""
+    from app.bot.handlers import wallet as wallet_h  # noqa: PLC0415
+
+    await make_user(session, 7401)
+    method = await make_method(session, "bKash", "01712345678")
+    await fake_state.update_data(method_id=method.id)
+    await fake_state.set_state(wallet_h.DepositStates.amount)
+    msg = FakeMessage(text="5", user_id=7401)
+    await wallet_h.deposit_amount(
+        msg, lang="en", state=fake_state, session_factory=session_factory,
+    )
+    assert "Minimum deposit is 10 BDT" in msg.sent[0][0]
+    assert "amount" not in fake_state.data  # still in the amount step
+    assert fake_state.state == wallet_h.DepositStates.amount
+
+
+async def test_deposit_minimum_rejected_at_service(session):
+    """Owner order 4 Dec 2026: the service layer enforces the 10 BDT
+    minimum too, so no path can create a sub-minimum deposit. Exactly
+    10 BDT is accepted."""
+    from app.security import ValidationError  # noqa: PLC0415
+    from app.services import payments as payments_svc  # noqa: PLC0415
+
+    user = await make_user(session, 7402)
+    method = await make_method(session, "bKash", "01712345678")
+    with pytest.raises(ValidationError, match="minimum deposit is 10 BDT"):
+        await payments_svc.create_deposit_request(
+            session, user, method.id, "5", "LOWREF01")
+    deposit = await payments_svc.create_deposit_request(
+        session, user, method.id, "10", "OKREF001")
+    assert deposit.status == "pending"

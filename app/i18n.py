@@ -264,8 +264,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bn": "👛 ওয়ালেট\n\n💰 ব্যালেন্স: {balance} BDT\n⏳ Pending: {pending} BDT\n⬇️ মোট ক্রেডিট: {credits} BDT\n⬆️ মোট ডেবিট: {debits} BDT",
     },
     "enter_deposit_amount": {
-        "en": "💵 Enter deposit amount (BDT):",
-        "bn": "💵 ডিপোজিটের পরিমাণ লিখুন (BDT):",
+        "en": "💵 Enter deposit amount (BDT). Minimum: 10 BDT:",
+        "bn": "💵 ডিপোজিটের পরিমাণ লিখুন (BDT)। সর্বনিম্ন: ১০ BDT:",
     },
     "deposit_created": {
         "en": "✅ Deposit request created!\n💰 Amount: {amount} BDT\n📌 Status: Pending\n\nThe admin will verify your payment and approve it.",
@@ -327,6 +327,10 @@ STRINGS: dict[str, dict[str, str]] = {
     "withdraw_minimum": {
         "en": "❌ Minimum withdrawal is 10 BDT. Please enter 10 BDT or more.",
         "bn": "❌ সর্বনিম্ন উত্তোলন ১০ BDT। ১০ BDT বা তার বেশি লিখুন।",
+    },
+    "deposit_minimum": {
+        "en": "❌ Minimum deposit is 10 BDT. Please enter 10 BDT or more.",
+        "bn": "❌ সর্বনিম্ন ডিপোজিট ১০ BDT। ১০ BDT বা তার বেশি লিখুন।",
     },
     "insufficient_balance": {
         "en": "❌ Not enough balance. Available: {balance} BDT.",
