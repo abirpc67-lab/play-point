@@ -21,28 +21,26 @@ async def cmd_start(
     session_factory, state: FSMContext, user_created: bool = False,
 ):
     await state.clear()
-    # Force-join gate: new and returning users must join the groups
-    # and pass Verify before they see the dashboard.
-    if await needs_join_verification(db_user):
-        await show_join_screen(message, lang)
-        return
-    # Referral payload: /start ref_<telegram_id>
+    # Referral payload: /start ref_<telegram_id> — parse it BEFORE the
+    # join gate (audit fix 4 Dec 2026): the gate used to return before
+    # this block ran, so every referred user lost their referrer.
     referrer_id = None
     if command.args and command.args.startswith("ref_"):
         try:
             referrer_id = int(command.args[4:])
         except ValueError:
             referrer_id = None
+    # Force-join gate: new and returning users must join the groups
+    # and pass Verify before they see the dashboard.
+    if await needs_join_verification(db_user):
+        if referrer_id:
+            # Stash it — Verify applies it once the user is in.
+            await state.update_data(pending_referrer_id=referrer_id)
+        await show_join_screen(message, lang)
+        return
     if referrer_id:
         async with session_factory() as session:
-            user = await users_svc.get_user_by_telegram(session, db_user.telegram_id)
-            if user is not None and user.referrer_id is None:
-                from app.models import Referral  # noqa: PLC0415
-                ref_user = await users_svc.get_user_by_telegram(session, referrer_id)
-                if ref_user is not None and ref_user.id != user.id:
-                    user.referrer_id = ref_user.id
-                    session.add(Referral(referrer_id=ref_user.id, referred_id=user.id))
-                    await session.commit()
+            await users_svc.apply_referral(session, db_user.telegram_id, referrer_id)
     if not user_created:
         # Returning user — straight to the dashboard.
         await render_dashboard(message, session_factory, db_user, lang)
@@ -81,6 +79,12 @@ async def cb_language(
 
 @router.callback_query(F.data == "nav:home")
 async def cb_home(callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext):
+    # Home abandons any unconfirmed screenshot (same as the buy/sell
+    # menu handlers) so no orphan tmp_*.jpg is left behind.
+    from app.services import proofs as proofs_svc  # noqa: PLC0415
+
+    data = await state.get_data()
+    proofs_svc.discard_proof(data.get("proof_tmp"))
     await state.clear()
     if await needs_join_verification(db_user):
         await show_join_screen(callback, lang)
@@ -90,9 +94,46 @@ async def cb_home(callback: CallbackQuery, db_user, lang: str, session_factory, 
 
 @router.callback_query(F.data == "nav:back")
 async def cb_back(callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext):
+    """Back (audit fix, 4 Dec 2026): this used to be byte-for-byte
+    identical to Home — every Back button in buy/sell/free wiped the
+    whole flow and dumped the user on the dashboard, so a mid-buy
+    Back meant restarting from the menu and re-typing everything.
+    Back now returns to the current flow's MENU (buy categories /
+    sell menu / Free Items) — the FSM state is still cleared, so the
+    flow restarts cleanly from its menu instead of the dashboard.
+    A full per-step Back (previous step inside the flow) is still
+    open work; menu-level Back is the safe step that fits the
+    existing menu handlers, which clear state themselves."""
+    from app.services import proofs as proofs_svc  # noqa: PLC0415
+
+    current = await state.get_state() or ""
+    data = await state.get_data()
+    proofs_svc.discard_proof(data.get("proof_tmp"))
     await state.clear()
     if await needs_join_verification(db_user):
         await show_join_screen(callback, lang)
+        return
+    if current.startswith("BuyStates"):
+        from app.bot.handlers.buy import cb_buy_menu  # noqa: PLC0415
+
+        await cb_buy_menu(callback, lang, session_factory, state)
+        return
+    if current.startswith("SellStates"):
+        from app.bot.handlers.sell import cb_sell_menu  # noqa: PLC0415
+
+        await cb_sell_menu(callback, lang, state)
+        return
+    if current.startswith("FreeAccountStates"):
+        from app.bot.handlers.free_items import cb_free_items_menu  # noqa: PLC0415
+
+        await cb_free_items_menu(callback, lang, state)
+        return
+    if current.startswith(("DepositStates", "WithdrawStates", "WalletSetupStates")):
+        # Audit fix (4 Dec 2026, second pass): Back from a deposit /
+        # withdraw / wallet-setup step returns to the Wallet menu.
+        from app.bot.handlers.wallet import cb_wallet  # noqa: PLC0415
+
+        await cb_wallet(callback, db_user, lang, session_factory, state)
         return
     await render_dashboard(callback, session_factory, db_user, lang)
 

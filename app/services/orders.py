@@ -52,8 +52,14 @@ async def _check_quantity(price: ProductPrice, quantity: Decimal) -> None:
 
 
 async def _duplicate_pending(
-    session, user_id: int, kind: str, category: str | None, quantity: Decimal
+    session, user_id: int, kind: str, category: str | None, quantity: Decimal,
+    product_id: int | None = None,
 ) -> bool:
+    """A pending/under-review order for the SAME product and quantity
+    (audit fix, 4 Dec 2026): the old check ignored product_id, so a
+    pending buy of qty 2 (USA accounts) blocked a buy of qty 2 for
+    ANY other product, and a pending USA 10-unit sell blocked a UK
+    10-unit sell. Different products are different orders."""
     stmt = select(Order).where(
         Order.user_id == user_id,
         Order.kind == kind,
@@ -62,6 +68,8 @@ async def _duplicate_pending(
     )
     if category:
         stmt = stmt.where(Order.category == category)
+    if product_id is not None:
+        stmt = stmt.where(Order.product_id == product_id)
     result = await session.execute(stmt)
     return result.scalar_one_or_none() is not None
 
@@ -83,7 +91,7 @@ async def create_buy_order(
     if price is None or price.buy_price is None:
         raise ValidationError("price not configured yet — ask the admin")
     await _check_quantity(price, quantity)
-    if await _duplicate_pending(session, user.id, "buy", None, quantity):
+    if await _duplicate_pending(session, user.id, "buy", None, quantity, product.id):
         raise DuplicateOrderError("you already have a pending buy order like this")
 
     total = (quantity * price.buy_price).quantize(Decimal("0.0001"))
@@ -159,7 +167,7 @@ async def _create_sell(
     if price is None or price.sell_rate is None:
         raise ValidationError("sell rate not configured yet — ask the admin")
     await _check_quantity(price, quantity)
-    if await _duplicate_pending(session, user.id, kind, category, quantity):
+    if await _duplicate_pending(session, user.id, kind, category, quantity, product.id):
         raise DuplicateOrderError("you already have a pending sell order like this")
 
     # Point Sell packages, Star packages, Coupons and PlayPass offers:

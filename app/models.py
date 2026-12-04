@@ -244,7 +244,14 @@ class FreeItemClaim(Base, TimestampMixin):
     the proof. One claim per user per item, FOREVER: the unique
     constraint on (user_id, item_key) enforces one Avira ever, not
     one per day. A second tap shows "already claimed" and posts
-    nothing."""
+    nothing.
+
+    LEGACY (owner order 4 Dec 2026, free-attempt guard): superseded
+    by FreeClaim below — the uniform free-claim record for ALL free
+    offers (Avira + free Play Points account + future ones). This
+    table is kept so old rows stay readable; ensure_free_claims()
+    copies every row here into free_claims on startup, so no
+    lifetime claim is ever lost. New claims go to FreeClaim only."""
 
     __tablename__ = "free_item_claims"
     __table_args__ = (
@@ -255,6 +262,33 @@ class FreeItemClaim(Base, TimestampMixin):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     item_key: Mapped[str] = mapped_column(String(64), default="avira", nullable=False)
     # avira (only item for now; keyed so more free items can reuse it)
+
+
+class FreeClaim(Base, TimestampMixin):
+    """Uniform free-claim record (owner order 4 Dec 2026, free-attempt
+    guard): ONE row = one user used one free offer, FOREVER.
+
+    One free attempt per user per offer — a user who removes/blocks
+    the bot and restarts with a fresh /start gets NO second chance:
+    the Telegram user ID is stable across block/restart, the user row
+    survives (UserMiddleware get-or-creates by telegram_id), and this
+    row survives with it. item_key is "free_account" (free USA Play
+    Points account, marked when the request is APPROVED — a rejected
+    request is NOT a used attempt, so the wrong-password retry stays
+    open) or "avira" (marked on the claim tap, auto-approved) — future
+    free offers reuse the same table with their own key. The unique
+    constraint is the backstop, so a double-tap / double-submit race
+    can never create a second row."""
+
+    __tablename__ = "free_claims"
+    __table_args__ = (
+        UniqueConstraint("user_id", "item_key", name="uq_free_claim_user_item"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    item_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    # free_account | avira | (future free offers)
 
 
 class PaymentMethod(Base, TimestampMixin):

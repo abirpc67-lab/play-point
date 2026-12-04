@@ -310,8 +310,17 @@ async def test_announcement_add_with_schedule_stays_hidden(tmp_path):
 
 def test_weekly_backup_copies_and_keeps_last_four(tmp_path):
     """#40: the backup copies the DB file and prunes older copies to 4."""
+    import sqlite3  # noqa: PLC0415
+
     db_file = tmp_path / "play_point.db"
-    db_file.write_bytes(b"fake-db-content")
+    # Audit fix (4 Dec 2026): the backup now uses SQLite's online
+    # backup API (consistent snapshot), so the source must be a real
+    # SQLite database, not arbitrary bytes.
+    src = sqlite3.connect(db_file)
+    src.execute("CREATE TABLE t (x TEXT)")
+    src.execute("INSERT INTO t VALUES ('hello')")
+    src.commit()
+    src.close()
     folder = tmp_path / "backups"
     folder.mkdir()
     for old in ("2026-11-08", "2026-11-15", "2026-11-22", "2026-11-29"):
@@ -320,7 +329,9 @@ def test_weekly_backup_copies_and_keeps_last_four(tmp_path):
         database_url=f"sqlite+aiosqlite:///{db_file}", admin_ids=[8502501681])
     dest = scheduler_svc.weekly_backup(settings, datetime(2026, 12, 6, 22, 5, tzinfo=DHAKA))
     assert dest is not None and Path(dest).exists()
-    assert Path(dest).read_bytes() == b"fake-db-content"
+    check = sqlite3.connect(dest)
+    assert check.execute("SELECT x FROM t").fetchone() == ("hello",)
+    check.close()
     kept = sorted(p.name for p in folder.glob("play_point-*.db"))
     assert kept == ["play_point-2026-11-15.db", "play_point-2026-11-22.db",
                     "play_point-2026-11-29.db", "play_point-2026-12-06.db"]
@@ -328,8 +339,15 @@ def test_weekly_backup_copies_and_keeps_last_four(tmp_path):
 
 async def test_weekly_backup_runs_on_sunday_22(session_factory, tmp_path):
     """#40: the Sunday 22:00 tick takes the backup once per ISO week."""
+    import sqlite3  # noqa: PLC0415
+
     db_file = tmp_path / "play_point.db"
-    db_file.write_bytes(b"fake-db-content")
+    # Real SQLite DB — the backup API needs one (audit fix 4 Dec 2026).
+    src = sqlite3.connect(db_file)
+    src.execute("CREATE TABLE t (x TEXT)")
+    src.execute("INSERT INTO t VALUES ('hello')")
+    src.commit()
+    src.close()
     settings = SimpleNamespace(
         database_url=f"sqlite+aiosqlite:///{db_file}", admin_ids=[8502501681])
     sunday = datetime(2026, 12, 6, tzinfo=DHAKA)  # a Sunday

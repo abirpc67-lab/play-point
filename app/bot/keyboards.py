@@ -291,15 +291,17 @@ def sell_category_keyboard(lang: str) -> InlineKeyboardMarkup:
     # Play Credit + Point Sell + Star Sell — owner order 30 Nov 15:46
     # (Star Sell added 30 Nov 19:46, per-star rate 1.1 BDT).
     # GPC is the same thing as Play Credit, removed by owner order.
+    # Audit fix (4 Dec 2026): labels go through i18n (they were
+    # hard-coded English while the rest of the menu is translated).
     return InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text="🎮 Play Credit", callback_data="sell:cat:play_credit"),
+            InlineKeyboardButton(text=t("sell_cat_play_credit", lang), callback_data="sell:cat:play_credit"),
         ],
         [
-            InlineKeyboardButton(text="🪙 Point Sell", callback_data="sell:cat:point_sell"),
+            InlineKeyboardButton(text=t("sell_cat_point_sell", lang), callback_data="sell:cat:point_sell"),
         ],
         [
-            InlineKeyboardButton(text="⭐ Star Sell", callback_data="sell:cat:star"),
+            InlineKeyboardButton(text=t("sell_cat_star", lang), callback_data="sell:cat:star"),
         ],
         [
             InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),
@@ -310,15 +312,28 @@ def sell_category_keyboard(lang: str) -> InlineKeyboardMarkup:
 
 def sell_country_keyboard(
     lang: str, products: list, kind: str = "sell",
+    prices: dict | None = None, per_unit: bool = False,
 ) -> InlineKeyboardMarkup:
-    """Country list for Play Credit sell — one button per country product."""
+    """Country list for Play Credit sell — one button per country product.
+
+    Audit fix (4 Dec 2026): the real sell rate is shown on each
+    button (``prices`` maps product id -> sell_rate; without it the
+    button shows the name only, as before). Play Credit rates are
+    per-unit ("/unit"); package rates (Points/Stars/Coupons/PlayPass)
+    are totals. Products with no rate are never passed in — the
+    handlers filter them out, so an unset-rate country is no longer
+    a tappable dead end."""
     prefix = "qsell:prod" if kind == "quick_sell" else "sell:prod"
     rows = []
     for i in range(0, len(products), 2):
-        row = [
-            InlineKeyboardButton(text=p.name, callback_data=f"{prefix}:{p.id}")
-            for p in products[i:i + 2]
-        ]
+        row = []
+        for p in products[i:i + 2]:
+            label = p.name
+            if prices and p.id in prices:
+                label += f" — {money_str(prices[p.id])} BDT"
+                if per_unit:
+                    label += "/unit"
+            row.append(InlineKeyboardButton(text=label, callback_data=f"{prefix}:{p.id}"))
         rows.append(row)
     rows.append([
         InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),
@@ -412,6 +427,7 @@ def admin_keyboard(lang: str) -> InlineKeyboardMarkup:
             InlineKeyboardButton(text=t("admin_system", lang), callback_data="admin:system"),
         ],
         [InlineKeyboardButton(text=t("admin_free_accounts", lang), callback_data="admin:free_accounts")],
+        [InlineKeyboardButton(text=t("admin_cancellations", lang), callback_data="admin:cancellations")],
         [InlineKeyboardButton(text=t("home", lang), callback_data="nav:home")],
     ]
     return InlineKeyboardMarkup(inline_keyboard=rows)

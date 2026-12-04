@@ -80,14 +80,20 @@ async def cb_order_cancel_start(
     if order.status not in ("pending", "under_review"):
         await answer_or_edit(
             callback,
-            t("cancel_not_allowed", lang, status=order.status),
+            # Audit fix (4 Dec 2026): the raw status code leaked into
+            # the message ("status: cancellation_requested") — show
+            # the friendly label instead.
+            t("cancel_not_allowed", lang, status=status_label(order.status, lang)),
             back_home_keyboard(lang),
         )
         return
     await state.update_data(order_id=order_id)
     await state.set_state(CancelStates.reason)
     await answer_or_edit(
-        callback, t("cancel_reason", lang, order_id=order.order_number), None
+        callback, t("cancel_reason", lang, order_id=order.order_number),
+        # Audit fix (4 Dec 2026): this prompt had no keyboard — no
+        # Back, no Home, only /start got the user out.
+        back_home_keyboard(lang),
     )
 
 
@@ -110,6 +116,30 @@ async def cancel_reason(
     await message.answer(
         t("cancel_requested", lang, order_id=order.order_number),
         reply_markup=home_keyboard(lang),
+    )
+    # Audit fix (4 Dec 2026): cancellation requests were invisible to
+    # every admin — no DM, no panel entry — even though the user was
+    # told "the admin will review it". DM the admins with the order,
+    # the user and the reason; approve/reject lives on the dashboard
+    # Cancellations page.
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup  # noqa: PLC0415
+    from app.bot.handlers.common import notify_admins  # noqa: PLC0415
+
+    name = db_user.first_name or db_user.username or "-"
+    admin_text = (
+        "↩️ New cancellation request!\n"
+        f"🆔 Order: {order.order_number}\n"
+        f"👤 User: {name} (@{db_user.username or '-'})\n"
+        f"📝 Reason: {req.reason}\n"
+        "📌 Review it on the dashboard: Cancellations"
+    )
+    await notify_admins(
+        message.bot, admin_text, session_factory=session_factory,
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(
+                text="📋 View order", callback_data=f"admin:ord:view:{order.id}",
+            ),
+        ]]),
     )
 
 

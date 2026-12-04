@@ -8,6 +8,14 @@ never logs in anywhere — it only collects the request and queues it.
 One free account per user ("must be"): a new request is refused while
 a pending or approved one exists for that user. A rejected request may
 be retried — no free account was delivered.
+
+Free-attempt guard (owner order 4 Dec 2026): an APPROVED request is
+also recorded in the uniform FreeClaim table ("free_account") — one
+free attempt per user, FOREVER. A user who removes/blocks the bot and
+restarts gets no second chance: the Telegram user ID is stable, the
+user row survives, and the FreeClaim row survives with it. A rejected
+request is NOT recorded — the wrong-password retry stays open (one
+mistyped password must never lock a user out forever).
 """
 from __future__ import annotations
 
@@ -18,6 +26,7 @@ from sqlalchemy import select
 
 from app.models import FreeAccountRequest, Product
 from app.security import AlreadyProcessedError, ValidationError, validate_reference
+from app.services import free_claims as free_claims_svc
 from app.utils import utcnow
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -78,8 +87,6 @@ async def find_buy_account_product(session, free_product) -> Product | None:
     )
     return result.scalar_one_or_none()
 
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-
 # Code types the admin can request from the dashboard — WHATEVER code
 # Google asks for during login (owner order 1 Dec 2026). The label is
 # shown to the user so they know exactly what to send.
@@ -120,6 +127,15 @@ async def create_request(session, user, product_id: int, email: str, password: s
         raise ValidationError("enter a valid email address")
     if not password:
         raise ValidationError("password is required")
+    # Free-attempt guard (owner order 4 Dec 2026): a user who already
+    # USED their one free attempt (approved before) can never create
+    # another request — not even after removing/blocking the bot and
+    # restarting. Checked here as the race backstop; the handler
+    # shows the friendly message earlier, before email/password.
+    if await free_claims_svc.has_used(
+        session, user.id, free_claims_svc.FREE_ACCOUNT_ITEM_KEY
+    ):
+        raise ValidationError("you already used your free attempt once")
     if await has_active_request(session, user.id):
         raise ValidationError("you already have a free account request")
     perks_enabled = False
@@ -172,6 +188,14 @@ async def approve_request(session, req_id: int, reviewer_tid: int) -> FreeAccoun
     req.reviewed_by = reviewer_tid
     req.reviewed_at = utcnow()
     await session.commit()
+    # Free-attempt guard (owner order 4 Dec 2026): approval IS the
+    # moment the free attempt is used — record it now, forever. A
+    # later remove/block + restart can never earn a second one. (A
+    # rejected request is deliberately NOT recorded: no free account
+    # was delivered, so the wrong-password retry stays open.)
+    await free_claims_svc.mark_used(
+        session, req.user_id, free_claims_svc.FREE_ACCOUNT_ITEM_KEY
+    )
     return req
 
 

@@ -29,6 +29,13 @@ class FakeState:
     async def set_state(self, state):
         self.state = state
 
+    async def get_state(self):
+        # Mirror aiogram's FSMContext.get_state(): the "Group:state"
+        # string, or None when no state is set.
+        if self.state is None:
+            return None
+        return getattr(self.state, "state", None) or str(self.state)
+
     async def clear(self):
         self.data = {}
         self.state = None
@@ -598,13 +605,15 @@ async def test_free_items_menu_lists_avira_without_stock_dot(fake_state):
     assert not any("🟢" in label or "🔴" in label for label in labels)
 
 
-async def test_free_avira_detail_gated_no_link_before_claim(fake_state):
+async def test_free_avira_detail_gated_no_link_before_claim(session, session_factory, fake_state):
     """Loophole fix (owner order 4 Dec 2026): the pre-claim Avira
     card shows the steps and the claim button, but NO trial link —
     the link appears only after claiming."""
     from app.bot.handlers import free_items as free_h  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 642, "carder2", "Carder2")
     cb = FakeCallback("free:avira", user_id=642)
-    await free_h.cb_free_avira(cb, lang="en")
+    await free_h.cb_free_avira(cb, db_user=user, lang="en", session_factory=session_factory)
     text = cb.message.edited[0][0]
     assert "Avira Phantom VPN (3 Months)" in text
     assert "Price: Free" in text
@@ -647,11 +656,13 @@ async def test_free_usa_country_goes_to_email(session, session_factory, fake_sta
     from app.bot.handlers import free_items as free_h  # noqa: PLC0415
     from app.bot.handlers.free_items import FreeAccountStates  # noqa: PLC0415
     from app.services import products as products_svc  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 671, "usacheck", "UsaCheck")
     usa = await products_svc.create_product(session, "🇺🇸 USA Play Credit", "play_credit")
     await session.commit()
     cb = FakeCallback(f"free:pp:country:{usa.id}", user_id=671)
     await free_h.cb_free_pp_country(
-        cb, lang="en", session_factory=session_factory, state=fake_state,
+        cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
     )
     assert fake_state.state == FreeAccountStates.email
     assert "email" in cb.message.edited[0][0].lower()
@@ -664,12 +675,14 @@ async def test_free_uk_country_offers_buy_for_50_bdt(session, session_factory, f
     from app.bot.handlers.free_items import FreeAccountStates  # noqa: PLC0415
     from app.services import products as products_svc  # noqa: PLC0415
     from tests.conftest import make_buy_product  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 672, "ukcheck", "UkCheck")
     uk = await products_svc.create_product(session, "🇬🇧 UK Play Credit", "play_credit")
     buy_uk = await make_buy_product(session, "🇬🇧 UK Play Points Account", buy_price="50.00")
     await session.commit()
     cb = FakeCallback(f"free:pp:country:{uk.id}", user_id=672)
     await free_h.cb_free_pp_country(
-        cb, lang="en", session_factory=session_factory, state=fake_state,
+        cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state,
     )
     assert fake_state.state != FreeAccountStates.email
     text = cb.message.edited[0][0]
@@ -767,10 +780,14 @@ async def test_missing_groups_and_leave_guard(session, session_factory, monkeypa
         get_settings.cache_clear()
 
 
-async def test_free_avira_legacy_claim_button_shows_gated_card(fake_state):
+async def test_free_avira_legacy_claim_button_shows_gated_card(session, session_factory, fake_state):
     from app.bot.handlers import free_items as free_h  # noqa: PLC0415
+    from app.services import users as users_svc  # noqa: PLC0415
+    user, _ = await users_svc.get_or_create_user(session, 643, "legacy2", "Legacy2")
     cb = FakeCallback("free:avira:claim", user_id=643)
-    await free_h.cb_free_avira_claim_legacy(cb, lang="en")
+    await free_h.cb_free_avira_claim_legacy(
+        cb, db_user=user, lang="en", session_factory=session_factory,
+    )
     text = cb.message.edited[0][0]
     assert "Accept and install" in text
     url_buttons = [b for row in cb.message.edited[0][1].inline_keyboard for b in row if b.url]
@@ -990,9 +1007,10 @@ async def test_star_sell_menu_lists_six_packages(session, session_factory, fake_
     text, markup = cb.message.edited[0]
     assert "Choose stars:" in text
     labels = [b.text for row in markup.inline_keyboard for b in row]
-    for size in (150, 250, 350, 500, 750, 1000):
-        assert f"{size} Stars" in labels
-    assert len([label for label in labels if label.endswith("Stars")]) == 6
+    for size, total in ((150, "165.00"), (250, "275.00"), (350, "385.00"),
+                        (500, "550.00"), (750, "825.00"), (1000, "1,100.00")):
+        assert f"{size} Stars — {total} BDT" in labels
+    assert len([label for label in labels if " Stars — " in label]) == 6
     # Custom Amount sits in the same menu (owner order 30 Nov 19:51).
     custom = await products_svc.create_product(session, "✏️ Custom Amount", "star")
     await products_svc.set_price(
@@ -1434,10 +1452,18 @@ async def test_withdraw_amount_prompt_shows_number_warning(
     the account prompt warns that money sent to a wrong number is lost
     (no saved number for this user, so the bot asks for one)."""
     from app.bot.handlers import wallet as wallet_h  # noqa: PLC0415
+    from app.services import payments as payments_svc  # noqa: PLC0415
+    from app.services import wallet as wallet_svc  # noqa: PLC0415
     from tests.conftest import make_method, make_user  # noqa: PLC0415
 
     user = await make_user(session, telegram_id=771, username="wduser")
     method = await make_method(session, "Nagad", "01812345678")
+    # Audit fix (4 Dec 2026): the amount step now checks the balance
+    # up front, so fund the wallet first — an unfunded user is told
+    # "not enough balance" before ever reaching the number prompt.
+    dep = await payments_svc.create_deposit_request(
+        session, user, method.id, "500", "REF771")
+    await wallet_svc.approve_deposit(session, dep.id, admin_telegram_id=999)
     fake_state.data = {"method_id": method.id}
     msg = FakeMessage(text="80", user_id=771)
     await wallet_h.withdraw_amount(

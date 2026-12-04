@@ -365,22 +365,32 @@ def test_contact_admin_wording_is_the_promised_one():
 
 async def test_free_accounts_list_actions_pending_vs_rejected(web_env):
     """'—' on all 3 (rejected) rows is correct — processed requests need
-    no actions. But PENDING rows must show Approve/Reject."""
+    no actions. But PENDING rows must show Approve/Reject.
+
+    Audit fix (4 Dec 2026): Approve only shows once the admin has
+    marked 'Logged out' — before that the button errored, so a pending
+    request that is NOT logged out shows Reject only."""
     client, factory, _ = web_env
     async with factory() as s:
         user_a = await make_user(s, telegram_id=788, username="faactions")
         user_b = await make_user(s, telegram_id=789, username="fadone")
+        user_c = await make_user(s, telegram_id=790, username="fanologout")
         pending = await free_acct_svc.create_request(
             s, user_a, None, "pending@example.com", "secret123")
+        await free_acct_svc.mark_logged_out(s, pending.id, 999001)
+        not_logged_out = await free_acct_svc.create_request(
+            s, user_c, None, "waiting@example.com", "secret789")
         done = await free_acct_svc.create_request(
             s, user_b, None, "done@example.com", "secret456")
         await free_acct_svc.reject_request(s, done.id, 999001)
         await s.commit()
-        pid, did = pending.id, done.id
+        pid, nid, did = pending.id, not_logged_out.id, done.id
     page = client.get("/free-accounts")
     assert page.status_code == 200
     text = page.text
     assert f"/free-accounts/{pid}/approve" in text
     assert f"/free-accounts/{pid}/reject" in text
+    assert f"/free-accounts/{nid}/approve" not in text
+    assert f"/free-accounts/{nid}/reject" in text
     assert f"/free-accounts/{did}/approve" not in text
     assert f"/free-accounts/{did}/reject" not in text

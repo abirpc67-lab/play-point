@@ -62,6 +62,29 @@ async def get_or_create_user(
     return user, True
 
 
+async def apply_referral(session, telegram_id: int, referrer_id: int) -> bool:
+    """Attach a referrer to an EXISTING user (the /start ref_ payload).
+
+    Used when the referral could not be applied at creation — e.g. the
+    user hit the force-join gate first and only verified later (audit
+    fix 4 Dec 2026: the payload used to be silently lost). Returns True
+    when the referral was recorded. Never overwrites an existing
+    referrer, never self-refers, never duplicates the Referral row.
+    """
+    user = await get_user_by_telegram(session, telegram_id)
+    if user is None or user.referrer_id is not None:
+        return False
+    if referrer_id == telegram_id:
+        return False
+    ref_user = await get_user_by_telegram(session, referrer_id)
+    if ref_user is None or ref_user.id == user.id:
+        return False
+    user.referrer_id = ref_user.id
+    session.add(Referral(referrer_id=ref_user.id, referred_id=user.id))
+    await session.commit()
+    return True
+
+
 async def set_language(session, user: User, lang: str) -> User:
     if lang not in ("bn", "en"):
         raise ValidationError("language must be 'bn' or 'en'")

@@ -10,12 +10,21 @@ import re
 import secrets
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from zoneinfo import ZoneInfo
 
 MONEY_QUANT = Decimal("0.0001")
+
+DHAKA = ZoneInfo("Asia/Dhaka")
 
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def dhaka_now() -> datetime:
+    """Now in Asia/Dhaka — the timezone the user lives in. Reports
+    and 'today' labels use this, never UTC (audit fix 4 Dec 2026)."""
+    return datetime.now(DHAKA)
 
 
 def to_decimal(value) -> Decimal:

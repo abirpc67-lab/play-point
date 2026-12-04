@@ -77,11 +77,20 @@ class UserMiddleware(BaseMiddleware):
             # for verified users; a failed check fails open (the next
             # update checks again) so a Telegram hiccup never locks
             # everyone out.
+            # Audit fix (4 Dec 2026, CRITICAL): the old condition read
+            # event.chat, but CallbackQuery has NO chat attribute — the
+            # guard never ran on button taps, so a user who left a
+            # group kept full bot access via every dashboard button.
+            # Derive the chat from the callback's message instead.
+            event_chat = getattr(event, "chat", None)
+            if event_chat is None and isinstance(event, CallbackQuery):
+                msg = getattr(event, "message", None)
+                event_chat = getattr(msg, "chat", None) if msg is not None else None
             if (
                 not is_admin
                 and db_user.join_verified
-                and getattr(event, "chat", None) is not None
-                and getattr(event.chat, "type", None) == "private"
+                and event_chat is not None
+                and getattr(event_chat, "type", None) == "private"
             ):
                 bot = data.get("bot")
                 if bot is not None:

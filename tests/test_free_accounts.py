@@ -38,7 +38,9 @@ async def test_create_and_one_free_rule(session_factory):
         assert req2.status == "pending"
         await free_acct_svc.mark_logged_out(s, req2.id, 8502501681)
         await free_acct_svc.approve_request(s, req2.id, 8502501681)
-        with pytest.raises(ValidationError, match="already have"):
+        # Approved = the free attempt is USED forever (free-attempt
+        # guard, owner order 4 Dec 2026) — the message says so now.
+        with pytest.raises(ValidationError, match="already used your free attempt"):
             await free_acct_svc.create_request(s, user, product.id, "c@gmail.com", "pw789")
 
 
@@ -593,7 +595,7 @@ async def test_perks_offer_after_password(session_factory):
     assert msg.deleted is True
     assert state.data.get("_state") == free_items_h.FreeAccountStates.perks
     assert any("Perks" in a for a in msg.answers)
-    assert any("ধাপ 4/5" in a for a in msg.answers)
+    assert any("Step 4/5" in a for a in msg.answers)
     assert any("20.00" in a for a in msg.answers)
 
 
@@ -607,7 +609,7 @@ async def test_perks_off_goes_to_confirm(session_factory):
     assert state.data.get("_state") == free_items_h.FreeAccountStates.confirm
     assert len(cb.message.edited) == 1
     text = cb.message.edited[0][0]
-    assert "ধাপ 5/5" in text
+    assert "Step 5/5" in text
     assert "Perks: ❌ OFF" in text
     assert "a@gmail.com" in text
 
@@ -627,7 +629,7 @@ async def test_perks_on_method_picker(session_factory):
     assert state.data.get("_state") == free_items_h.FreeAccountStates.perks_method
     assert len(cb.message.edited) == 1
     text, kb = cb.message.edited[0]
-    assert "ধাপ 4/5" in text
+    assert "Step 4/5" in text
     assert "bKash" in str(kb.inline_keyboard)
 
 

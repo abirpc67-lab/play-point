@@ -49,7 +49,7 @@ async def test_buy_menu_shows_guide_first_time(session, session_factory, fake_st
     await buy_h.cb_buy_menu(cb, lang="en", session_factory=session_factory, state=fake_state)
     assert cb.message.edited, "guide should replace the menu message"
     text = cb.message.edited[0][0]
-    assert "3 easy steps" in text or "৩ সহজ ধাপে" in text
+    assert "a few easy steps" in text or "৩ সহজ ধাপে" in text
     assert "TrxID" in text
     labels = _button_labels(cb.message.edited[0][1])
     assert any("Got it" in label for label in labels)
@@ -69,7 +69,7 @@ async def test_buy_menu_skips_guide_after_got_it(session, session_factory, fake_
     # First tap: guide. Tap Got it: categories + flag set.
     cb = FakeCallback("menu:buy", user_id=702)
     await buy_h.cb_buy_menu(cb, lang="en", session_factory=session_factory, state=fake_state)
-    assert "3 easy steps" in cb.message.edited[0][0]
+    assert "a few easy steps" in cb.message.edited[0][0]
     cb2 = FakeCallback("buy:guide:ok", user_id=702)
     await buy_h.cb_buy_guide_ok(cb2, lang="en", session_factory=session_factory, state=fake_state)
     assert "Choose what to buy" in cb2.message.edited[0][0]
@@ -90,7 +90,7 @@ async def test_buy_category_shows_step_number_and_help(session, session_factory,
     cb = FakeCallback(f"buy:cat:{cat.id}", user_id=703)
     await buy_h.cb_buy_category(cb, lang="en", session_factory=session_factory, state=fake_state)
     text = cb.message.edited[0][0]
-    assert "ধাপ 1/8" in text
+    assert "Step 1/8" in text
     assert "নিজের mail লাগবে" in text or "own email" in text
     labels = _button_labels(cb.message.edited[0][1])
     assert any("Need help" in label for label in labels)
@@ -104,7 +104,7 @@ async def test_buy_package_shows_quantity_buttons_in_range(session, session_fact
     await buy_h.cb_buy_package(cb, lang="en", session_factory=session_factory, state=fake_state)
     assert fake_state.state == BuyStates.quantity
     text = cb.message.edited[0][0]
-    assert "ধাপ 2/8" in text
+    assert "Step 2/8" in text
     callbacks = _button_callbacks(cb.message.edited[0][1])
     assert "buy:qty:1" in callbacks
     assert "buy:qty:2" in callbacks
@@ -137,7 +137,7 @@ async def test_buy_quantity_button_goes_to_email_for_accounts(session, session_f
     assert fake_state.state == BuyStates.email
     assert fake_state.data["quantity"] == "2"
     text = cb2.message.edited[0][0]
-    assert "ধাপ 3/8" in text
+    assert "Step 3/8" in text
     assert "email" in text.lower()
 
 
@@ -155,7 +155,7 @@ async def test_buy_quantity_button_goes_to_method_for_other_categories(
         cb2, db_user=user, lang="en", state=fake_state, session_factory=session_factory)
     assert fake_state.state == BuyStates.method
     text = cb2.message.edited[0][0]
-    assert "ধাপ 3/6" in text  # no email step for non-account products
+    assert "Step 3/6" in text  # no email step for non-account products
     assert "Total" in text
 
 
@@ -201,7 +201,7 @@ async def test_buy_email_valid_goes_to_password(session, session_factory, fake_s
         msg, db_user=user, lang="en", state=fake_state, session_factory=session_factory)
     assert fake_state.state == BuyStates.password
     assert fake_state.data["buyer_email"] == "buyer@gmail.com"
-    assert "ধাপ 4/8" in msg.sent[-1][0]
+    assert "Step 4/8" in msg.sent[-1][0]
     assert "password" in msg.sent[-1][0].lower()
 
 
@@ -235,7 +235,7 @@ async def test_buy_password_valid_deletes_message_and_goes_to_method(
     assert msg.deleted, "the password message must be deleted from the chat"
     assert fake_state.data["buyer_password"] == "s3cret-pass"
     assert fake_state.state == BuyStates.method
-    assert "ধাপ 5/8" in msg.sent[-1][0]
+    assert "Step 5/8" in msg.sent[-1][0]
 
 
 def test_trxid_help_example_is_not_a_real_trxid():
@@ -317,7 +317,7 @@ async def test_buy_full_flow_stores_email_and_tells_admin(
 
     cb = FakeCallback("menu:buy", user_id=713)
     await buy_h.cb_buy_menu(cb, lang="en", session_factory=session_factory, state=fake_state)
-    assert "3 easy steps" in cb.message.edited[0][0]
+    assert "a few easy steps" in cb.message.edited[0][0]
     cb = FakeCallback("buy:guide:ok", user_id=713)
     await buy_h.cb_buy_guide_ok(cb, lang="en", session_factory=session_factory, state=fake_state)
     cb = FakeCallback(f"buy:cat:{cat.id}", user_id=713)
@@ -332,7 +332,7 @@ async def test_buy_full_flow_stores_email_and_tells_admin(
     await buy_h.buy_email(
         msg, db_user=user, lang="en", state=fake_state, session_factory=session_factory)
     assert fake_state.state == BuyStates.password
-    assert msg.sent[-1][0].startswith("ধাপ 4/8")
+    assert msg.sent[-1][0].startswith("Step 4/8")
     msg = FakeMessage(text="s3cret-pass", user_id=713)
     await buy_h.buy_password(
         msg, db_user=user, lang="en", state=fake_state, session_factory=session_factory)
@@ -342,7 +342,7 @@ async def test_buy_full_flow_stores_email_and_tells_admin(
     cb = FakeCallback(f"buy:m:{method.id}", user_id=713)
     await buy_h.cb_buy_method(cb, lang="en", session_factory=session_factory, state=fake_state)
     assert fake_state.state == BuyStates.reference
-    assert "ধাপ 6/8" in cb.message.edited[0][0]
+    assert "Step 6/8" in cb.message.edited[0][0]
     assert "Transaction History" in cb.message.edited[0][0]
     msg = FakeMessage(text="AB12CD34EF", user_id=713)
     await buy_h.buy_reference(msg, lang="en", state=fake_state, session_factory=session_factory)
@@ -355,7 +355,7 @@ async def test_buy_full_flow_stores_email_and_tells_admin(
     assert "buyer@gmail.com" in msg.sent[-1][0]  # summary shows the email
     assert "••••••" in msg.sent[-1][0]  # password shown only masked
     assert "s3cret-pass" not in msg.sent[-1][0]
-    assert "ধাপ 8/8" in msg.sent[-1][0]
+    assert "Step 8/8" in msg.sent[-1][0]
     cb = FakeCallback("buy:confirm", user_id=713, bot=bot)
     await buy_h.cb_buy_confirm(
         cb, db_user=user, lang="en", session_factory=session_factory, state=fake_state)

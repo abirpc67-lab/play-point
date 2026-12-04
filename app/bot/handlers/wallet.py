@@ -178,6 +178,9 @@ async def msg_wallet_setup_number(
 async def cb_deposit_start(callback: CallbackQuery, lang: str, session_factory, state: FSMContext):
     data = await state.get_data()
     proofs_svc.discard_proof(data.get("proof_tmp"))
+    # Audit fix (4 Dec 2026): data from an abandoned deposit (amount /
+    # reference) used to linger until overwritten — clear it on entry.
+    await state.clear()
     await state.set_state(DepositStates.method)
     async with session_factory() as session:
         methods = await payments_svc.list_payment_methods(session)
@@ -214,7 +217,10 @@ async def deposit_amount(message: Message, lang: str, state: FSMContext, session
     await state.set_state(DepositStates.reference)
     await message.answer(
         t("enter_payment_ref", lang, amount=money_str(amount), method=method.name,
-            account=method.account_number)
+            account=method.account_number),
+        # Audit fix (4 Dec 2026): this ask had no keyboard — no Back,
+        # no Home, only /start got the user out.
+        reply_markup=back_home_keyboard(lang),
     )
 
 
@@ -230,7 +236,8 @@ async def deposit_reference(
             "❌ " + ("Invalid reference. Send the 8-10 character transaction ID "
                      "from bKash/Nagad (letters + digits)."
                      if lang == "en" else "ভুল রেফারেন্স। bKash/Nagad-এর ৮–১০ অক্ষরের "
-                     "ট্রানজাকশন আইডি পাঠান (অক্ষর + সংখ্যা)।")
+                     "ট্রানজাকশন আইডি পাঠান (অক্ষর + সংখ্যা)।"),
+            reply_markup=back_home_keyboard(lang),
         )
         return
     # Smart batch 4 #41 — same duplicate-TrxID warning as the buy flow.
@@ -239,7 +246,12 @@ async def deposit_reference(
             await message.answer(t("duplicate_reference_warning", lang))
     await state.update_data(reference=reference)
     await state.set_state(DepositStates.screenshot)
-    await message.answer(t("enter_payment_screenshot", lang))
+    await message.answer(
+        t("enter_payment_screenshot", lang),
+        # Audit fix (4 Dec 2026): this ask had no keyboard — no Back,
+        # no Home, only /start got the user out.
+        reply_markup=back_home_keyboard(lang),
+    )
 
 
 @router.message(DepositStates.screenshot)
@@ -249,14 +261,14 @@ async def deposit_screenshot(
     # The deposit is created ONLY after the screenshot arrives (owner
     # order 30 Nov 22:28). Anything that is not a photo gets a re-prompt.
     if proofs_svc.pick_photo(message) is None:
-        await message.answer(t("invalid_screenshot", lang))
+        await message.answer(t("invalid_screenshot", lang), reply_markup=back_home_keyboard(lang))
         return
     data = await state.get_data()
     proofs_svc.discard_proof(data.get("proof_tmp"))
     try:
         tmp_path = await proofs_svc.download_proof(message.bot, message)
     except Exception:
-        await message.answer(t("invalid_screenshot", lang))
+        await message.answer(t("invalid_screenshot", lang), reply_markup=back_home_keyboard(lang))
         return
     try:
         async with session_factory() as session:
@@ -310,6 +322,9 @@ async def deposit_screenshot(
 
 @router.callback_query(F.data == "wallet:withdraw")
 async def cb_withdraw_start(callback: CallbackQuery, lang: str, session_factory, state: FSMContext):
+    # Audit fix (4 Dec 2026): data from an abandoned withdrawal
+    # (amount / account) used to linger until overwritten.
+    await state.clear()
     await state.set_state(WithdrawStates.method)
     async with session_factory() as session:
         methods = await payments_svc.list_payment_methods(session)
@@ -380,6 +395,15 @@ async def withdraw_amount(message: Message, db_user, lang: str, session_factory,
     if amount < payments_svc.MIN_WITHDRAWAL_BDT:
         await message.answer(t("withdraw_minimum", lang))
         return
+    # Audit fix (4 Dec 2026): the balance was only checked inside
+    # _create_withdrawal — AFTER the user had typed the amount AND the
+    # account number (or confirmed the saved number). Fail fast here.
+    async with session_factory() as session:
+        summary = await wallet_svc.wallet_summary(session, db_user.id)
+    if amount > summary["available"]:
+        await message.answer(
+            t("insufficient_balance", lang, balance=summary["available_str"]))
+        return
     await state.update_data(amount=str(amount))
     data = await state.get_data()
     # Saved number? Use it — the user set it up once in the Wallet menu
@@ -399,6 +423,11 @@ async def withdraw_amount(message: Message, db_user, lang: str, session_factory,
                 InlineKeyboardButton(
                     text=t("withdraw_change_number", lang),
                     callback_data="wd:change_number"),
+            ], [
+                # Audit fix (4 Dec 2026): this prompt had no way out —
+                # aborting required /start.
+                InlineKeyboardButton(text=t("back", lang), callback_data="nav:back"),
+                InlineKeyboardButton(text=t("home", lang), callback_data="nav:home"),
             ]]),
         )
         return
@@ -416,7 +445,14 @@ async def withdraw_account(
 ):
     data = await state.get_data()
     account = (message.text or "").strip()
-    if len(account) < 5 or len(account) > 32:
+    # Audit fix (4 Dec 2026): validate the format BEFORE creating the
+    # withdrawal — "abcde" used to be accepted, saved, and announced
+    # to the admin as the payout number.
+    async with session_factory() as session:
+        method = await session.get(PaymentMethod, int(data["method_id"]))
+    try:
+        payout_svc.validate_account_number(method.name if method else None, account)
+    except ValidationError:
         await message.answer(
             "❌ " + ("Invalid account number." if lang == "en" else "ভুল অ্যাকাউন্ট নম্বর।")
         )
@@ -515,3 +551,31 @@ async def cb_withdraw_change_number(
         + "\n\n" + t("withdraw_number_warning", lang),
         back_home_keyboard(lang),
     )
+
+
+# ---------------------------------------------------------------- stale taps
+# Audit fix (4 Dec 2026): FSM state is in-memory, so after a bot restart
+# every state-guarded button (dep:m:, wd:m:, wd:confirm_saved,
+# wd:change_number) matches no handler and spins forever. These
+# unfiltered fallbacks are registered AFTER the filtered handlers, so
+# they only fire when the state is gone — the user gets a clear
+# "old session" answer instead of silence. (A persistent FSM store
+# would fix the root cause, but needs Redis — not available here.)
+@router.callback_query(F.data.startswith("dep:m:"))
+async def cb_deposit_method_stale(callback: CallbackQuery, lang: str):
+    await callback.answer(t("session_expired", lang), show_alert=True)
+
+
+@router.callback_query(F.data.startswith("wd:m:"))
+async def cb_withdraw_method_stale(callback: CallbackQuery, lang: str):
+    await callback.answer(t("session_expired", lang), show_alert=True)
+
+
+@router.callback_query(F.data == "wd:confirm_saved")
+async def cb_withdraw_confirm_saved_stale(callback: CallbackQuery, lang: str):
+    await callback.answer(t("session_expired", lang), show_alert=True)
+
+
+@router.callback_query(F.data == "wd:change_number")
+async def cb_withdraw_change_number_stale(callback: CallbackQuery, lang: str):
+    await callback.answer(t("session_expired", lang), show_alert=True)

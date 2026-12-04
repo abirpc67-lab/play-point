@@ -277,6 +277,39 @@ async def ensure_guided_buy_columns(engine: AsyncEngine | None = None) -> None:
                     )
 
 
+async def ensure_free_claims(engine: AsyncEngine | None = None) -> None:
+    """Free-attempt guard (owner order 4 Dec 2026): copy every legacy
+    Avira row from free_item_claims into the uniform free_claims
+    table, so no lifetime claim is lost by the switch. Same pattern
+    as the other ensure_* helpers: the Render database was built by
+    ``create_all`` (no alembic_version table), so migrations never
+    run there — this idempotent copy is what actually migrates the
+    rows on deploy. Runs on every startup; a no-op once copied
+    (the unique constraint skips rows already there)."""
+    eng = engine or get_engine()
+    async with eng.begin() as conn:
+        if eng.dialect.name == "sqlite":
+            result = await conn.execute(text(
+                "INSERT OR IGNORE INTO free_claims "
+                "(user_id, item_key, created_at, updated_at) "
+                "SELECT user_id, item_key, created_at, updated_at "
+                "FROM free_item_claims"
+            ))
+        else:
+            result = await conn.execute(text(
+                "INSERT INTO free_claims "
+                "(user_id, item_key, created_at, updated_at) "
+                "SELECT user_id, item_key, created_at, updated_at "
+                "FROM free_item_claims "
+                "ON CONFLICT (user_id, item_key) DO NOTHING"
+            ))
+        if result.rowcount:
+            logger.info(
+                "Migrated %s legacy free-item claims into free_claims.",
+                result.rowcount,
+            )
+
+
 async def init_db(engine: AsyncEngine | None = None) -> None:
     """Create all tables (if missing) and ensure the system-settings row."""
     from app.models import SystemSetting  # noqa: PLC0415 — avoid circular import
@@ -303,6 +336,7 @@ async def init_db(engine: AsyncEngine | None = None) -> None:
     await ensure_language_set_column(eng)
     await ensure_user_message_kind_column(eng)
     await ensure_guided_buy_columns(eng)
+    await ensure_free_claims(eng)
     async with async_sessionmaker(eng, expire_on_commit=False)() as session:
         from app.services import ready_messages as ready_svc  # noqa: PLC0415
         added = await ready_svc.ensure_seed(session)

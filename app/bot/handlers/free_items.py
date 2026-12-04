@@ -57,6 +57,7 @@ from app.i18n import t
 from app.models import PaymentMethod, Product, User
 from app.security import ValidationError
 from app.services import free_accounts as free_acct_svc
+from app.services import free_claims as free_claims_svc
 from app.services import free_items as free_items_svc
 from app.services import group_posts as group_posts_svc
 from app.services import payments as payments_svc
@@ -111,14 +112,30 @@ async def cb_free_items_menu(callback: CallbackQuery, lang: str, state: FSMConte
 
 
 @router.callback_query(F.data == "free:avira")
-async def cb_free_avira(callback: CallbackQuery, lang: str):
+async def cb_free_avira(callback: CallbackQuery, db_user, lang: str, session_factory):
     """Avira card (owner order 4 Dec 2026, loophole fix): the trial
     link is GATED behind the claim button — the card shows NO link,
     only "🎁 Claim Avira Free". A user who taps the link straight
     from the card and leaves without claiming was the loophole: no
     claim, no group post. Now the link appears only after claiming.
     (The bot cannot verify the Avira signup itself — Avira never
-    notifies it — so the claim tap is the "took it" signal.)"""
+    notifies it — so the claim tap is the "took it" signal.)
+
+    Free-attempt guard (owner order 4 Dec 2026): a user who already
+    claimed sees the link + the already-claimed note right away —
+    no second claim, no second post, no dead end."""
+    async with session_factory() as session:
+        already = await free_claims_svc.has_used(
+            session, db_user.id, free_claims_svc.AVIRA_ITEM_KEY
+        )
+    if already:
+        await answer_or_edit(
+            callback,
+            t("free_avira_already_claimed", lang) + "\n\n"
+            + t("free_item_avira_detail", lang),
+            _avira_link_keyboard(lang),
+        )
+        return
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=t("free_avira_claim_button", lang),
                               callback_data="free:avira:claimed")],
@@ -143,11 +160,11 @@ def _avira_link_keyboard(lang: str) -> InlineKeyboardMarkup:
 
 
 @router.callback_query(F.data == "free:avira:claim")
-async def cb_free_avira_claim_legacy(callback: CallbackQuery, lang: str):
+async def cb_free_avira_claim_legacy(callback: CallbackQuery, db_user, lang: str, session_factory):
     """Old 🛒 কিনুন buttons from messages sent before the link flow
     (30 Nov 18:58 card) now open the Avira card instead of dying.
     No claim is recorded, nothing is posted — same as before."""
-    await cb_free_avira(callback, lang)
+    await cb_free_avira(callback, db_user, lang, session_factory)
 
 
 @router.callback_query(F.data == "free:avira:claimed")
@@ -192,9 +209,17 @@ async def cb_free_playpoints(
     callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext,
 ):
     """Country picker for the free Play Points account (the 6 Play Credit
-    countries). Blocked when the user already has an active request —
-    one free account per user."""
+    countries). Blocked EARLY — before the user types any email or
+    password — when the user already used their one free attempt
+    (approved before; the free-attempt guard, owner order 4 Dec 2026:
+    remove/block + restart earns no second chance), or already has an
+    active request."""
     async with session_factory() as session:
+        if await free_claims_svc.has_used(
+            session, db_user.id, free_claims_svc.FREE_ACCOUNT_ITEM_KEY
+        ):
+            await answer_or_edit(callback, t("free_attempt_used", lang), back_home_keyboard(lang))
+            return
         if await free_acct_svc.has_active_request(session, db_user.id):
             await answer_or_edit(callback, t("free_pp_already", lang), back_home_keyboard(lang))
             return
@@ -218,8 +243,17 @@ async def cb_free_playpoints(
 
 @router.callback_query(F.data.startswith("free:pp:country:"))
 async def cb_free_pp_country(
-    callback: CallbackQuery, lang: str, session_factory, state: FSMContext,
+    callback: CallbackQuery, db_user, lang: str, session_factory, state: FSMContext,
 ):
+    # Free-attempt guard (owner order 4 Dec 2026): a stale country
+    # button must not let an already-used user into the flow — the
+    # picker checks first, but this is the backstop.
+    async with session_factory() as session:
+        if await free_claims_svc.has_used(
+            session, db_user.id, free_claims_svc.FREE_ACCOUNT_ITEM_KEY
+        ):
+            await answer_or_edit(callback, t("free_attempt_used", lang), back_home_keyboard(lang))
+            return
     product_id = int(callback.data.split(":")[3])
     async with session_factory() as session:
         product = await session.get(Product, product_id)
@@ -451,6 +485,10 @@ async def cb_free_pp_confirm(
         await state.clear()
         await answer_or_edit(callback, t("session_expired", lang), back_home_keyboard(lang))
         return
+    # Audit fix (4 Dec 2026): clear the state BEFORE creating the
+    # request — a double-tap Confirm otherwise races past the guard
+    # and creates two requests. `data` is already loaded.
+    await state.clear()
     try:
         async with session_factory() as session:
             req = await free_acct_svc.create_request(
@@ -466,6 +504,7 @@ async def cb_free_pp_confirm(
     # perks_<id>.jpg. A failed download never breaks the request: the
     # admin still sees the TrxID and can ask the user to resend it.
     proof_name = None
+    proof_failed = False
     if perks_enabled:
         try:
             dest = proofs_svc.proof_dir() / proofs_svc.proof_filename("perks", req.id)
@@ -473,6 +512,7 @@ async def cb_free_pp_confirm(
             proof_name = dest.name
         except Exception:
             proof_name = None
+            proof_failed = True
         if proof_name:
             async with session_factory() as session:
                 fresh = await free_acct_svc.get_request(session, req.id)
@@ -496,7 +536,11 @@ async def cb_free_pp_confirm(
         f"🆔 {db_user.telegram_id}\n"
         f"🌍 Country: {data.get('product_name', '—')}\n"
         f"📧 Email: {req.email}\n"
-        f"🔑 Password: {req.password}\n"
+        # Audit fix (4 Dec 2026): the raw password was shown here
+        # while the dashboard shows the cleaned one — a user-typed
+        # "Password:" label got pasted into Google login. Use the
+        # same display_password() as the dashboard.
+        f"🔑 Password: {free_acct_svc.display_password(req.password)}\n"
         f"{perks_line}"
     )
     if perks_enabled and proof_name:
@@ -507,6 +551,12 @@ async def cb_free_pp_confirm(
             session_factory=session_factory,
         )
     else:
+        if proof_failed:
+            # Audit fix (4 Dec 2026): a failed download used to be
+            # invisible — the admin saw a TrxID with no screenshot
+            # and no hint one was supposed to arrive.
+            admin_text += ("⚠️ Perks payment screenshot FAILED to download — "
+                           "ask the user to resend it.")
         await notify_admins(
             callback.bot, admin_text, session_factory=session_factory,
             reply_markup=admin_request_keyboard("fa", req.id),

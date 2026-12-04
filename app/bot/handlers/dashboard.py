@@ -70,11 +70,21 @@ async def cb_txhistory(callback: CallbackQuery, db_user, lang: str, session_fact
     if not txns:
         text = t("no_transactions", lang)
     else:
-        lines = [
-            f"• {x.transaction_id} — {txn_kind_label(x.kind, lang)} "
-            f"{money_str(x.amount)} BDT ({status_label(x.status, lang)})"
-            for x in txns
-        ]
+        # Audit fix (4 Dec 2026): lines showed a positive amount with
+        # no direction — the wallet's own convention is money IN = ⬇️,
+        # OUT = ⬆️. Unknown kinds keep the neutral bullet.
+        lines = []
+        for x in txns:
+            if x.kind in {"deposit", "sell", "sell_credit", "sell_release", "sell_pending", "refund"}:
+                arrow = "⬇️"
+            elif x.kind in {"buy", "withdrawal"}:
+                arrow = "⬆️"
+            else:
+                arrow = "•"
+            lines.append(
+                f"{arrow} {x.transaction_id} — {txn_kind_label(x.kind, lang)} "
+                f"{money_str(x.amount)} BDT ({status_label(x.status, lang)})"
+            )
         title = "🧾 Transaction History" if lang == "en" else "🧾 লেনদেনের ইতিহাস"
         text = title + "\n\n" + "\n".join(lines)
     await answer_or_edit(callback, text, back_home_keyboard(lang))
@@ -174,16 +184,29 @@ async def cb_support_new(callback: CallbackQuery, lang: str, state: FSMContext):
     await answer_or_edit(
         callback,
         "✍️ " + ("Write the ticket subject:" if lang == "en" else "টিকিটের বিষয় লিখুন:"),
-        None,
+        # Audit fix (4 Dec 2026): this prompt had no keyboard — a user
+        # who opened a ticket by mistake could only exit via /start.
+        back_home_keyboard(lang),
     )
 
 
 @router.message(SupportStates.subject)
 async def support_subject(message: Message, lang: str, state: FSMContext):
-    await state.update_data(subject=message.text.strip()[:128])
+    # Audit fix (4 Dec 2026): a photo/sticker crashed on
+    # message.text.strip() (None) and left the user stuck in state
+    # with no reply. Non-text re-prompts instead.
+    subject = (message.text or "").strip()
+    if not subject:
+        await message.answer(
+            "✍️ " + ("Write the ticket subject:" if lang == "en" else "টিকিটের বিষয় লিখুন:"),
+            reply_markup=back_home_keyboard(lang),
+        )
+        return
+    await state.update_data(subject=subject[:128])
     await state.set_state(SupportStates.message)
     await message.answer(
-        "✍️ " + ("Now describe the problem:" if lang == "en" else "এখন সমস্যাটি বিস্তারিত লিখুন:")
+        "✍️ " + ("Now describe the problem:" if lang == "en" else "এখন সমস্যাটি বিস্তারিত লিখুন:"),
+        reply_markup=back_home_keyboard(lang),
     )
 
 
@@ -191,12 +214,19 @@ async def support_subject(message: Message, lang: str, state: FSMContext):
 async def support_message(
     message: Message, db_user, lang: str, session_factory, state: FSMContext,
 ):
+    body = (message.text or "").strip()
+    if not body:
+        await message.answer(
+            "✍️ " + ("Now describe the problem:" if lang == "en" else "এখন সমস্যাটি বিস্তারিত লিখুন:"),
+            reply_markup=back_home_keyboard(lang),
+        )
+        return
     data = await state.get_data()
     async with session_factory() as session:
         session.add(SupportTicket(
             user_id=db_user.id,
             subject=data.get("subject", "Support"),
-            message=message.text.strip()[:1000],
+            message=body[:1000],
         ))
         await session.commit()
     await state.clear()

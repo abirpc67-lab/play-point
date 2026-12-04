@@ -57,6 +57,31 @@ def _kind_from_prefix(data: str) -> str:
     return "quick_sell" if data.startswith("qsell:") else "sell"
 
 
+async def _priced_products(session, products: list, kind: str):
+    """Split a sell listing into (products to show, {id: sell_rate}).
+
+    Audit fix (4 Dec 2026): countries with an UNSET sell rate
+    (Japan/Hong Kong/Saudi Arabia Play Credit) were tappable dead
+    ends — the tap only ever showed generic `not_configured`. For
+    Play Credit they are dropped from the list entirely. Other
+    kinds keep every product (the Custom Amount product has no rate
+    by design — it routes to a ticket, not an order), and the rate
+    is shown on the button only where one exists."""
+    prices: dict[int, Decimal] = {}
+    kept = []
+    for p in products:
+        price = await products_svc.get_active_price(session, p.id)
+        if price is not None and price.sell_rate is not None:
+            prices[p.id] = price.sell_rate
+        if kind == "play_credit" and p.id not in prices:
+            # Unset sell rate (Japan / Hong Kong / Saudi Arabia):
+            # a tappable dead end — drop it from the list instead of
+            # showing generic `not_configured` after the tap.
+            continue
+        kept.append(p)
+    return kept, prices
+
+
 @router.callback_query(F.data == "menu:sell")
 async def cb_sell_menu(callback: CallbackQuery, lang: str, state: FSMContext):
     # Dropping out of a sell flow abandons any unconfirmed screenshot.
@@ -87,13 +112,14 @@ async def cb_coupon_sell_menu(
             .order_by(Product.id)
         )
         products = list(result.scalars().all())
+        products, prices = await _priced_products(session, products, "coupon")
     if not products:
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
         return
     await answer_or_edit(
         callback,
         "🏷️ " + t("choose_coupon", lang),
-        sell_country_keyboard(lang, products, "sell"),
+        sell_country_keyboard(lang, products, "sell", prices=prices),
     )
 
 
@@ -101,6 +127,9 @@ async def cb_coupon_sell_menu(
 async def cb_playpass_sell_menu(
     callback: CallbackQuery, lang: str, session_factory, state: FSMContext,
 ):
+    # Dropping out of a sell flow abandons any unconfirmed screenshot.
+    data = await state.get_data()
+    proofs_svc.discard_proof(data.get("proof_tmp"))
     await state.clear()
     await state.update_data(kind="sell")
     async with session_factory() as session:
@@ -110,13 +139,14 @@ async def cb_playpass_sell_menu(
             .order_by(Product.id)
         )
         products = list(result.scalars().all())
+        products, prices = await _priced_products(session, products, "playpass_offer")
     if not products:
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
         return
     await answer_or_edit(
         callback,
         "🎮 " + t("choose_playpass", lang),
-        sell_country_keyboard(lang, products, "sell"),
+        sell_country_keyboard(lang, products, "sell", prices=prices),
     )
 
 
@@ -126,6 +156,9 @@ async def cb_star_sell_menu(
 ):
     # Star Sell — owner order 30 Nov 19:46: 150/250/350/500/750/1000
     # stars at 1.1 BDT per star (totals 165/275/385/550/825/1100 BDT).
+    # Dropping out of a sell flow abandons any unconfirmed screenshot.
+    data = await state.get_data()
+    proofs_svc.discard_proof(data.get("proof_tmp"))
     await state.clear()
     await state.update_data(kind="sell")
     async with session_factory() as session:
@@ -135,13 +168,14 @@ async def cb_star_sell_menu(
             .order_by(Product.id)
         )
         products = list(result.scalars().all())
+        products, prices = await _priced_products(session, products, "star")
     if not products:
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
         return
     await answer_or_edit(
         callback,
         "⭐ " + t("choose_star", lang),
-        sell_country_keyboard(lang, products, "sell"),
+        sell_country_keyboard(lang, products, "sell", prices=prices),
     )
 
 
@@ -169,6 +203,7 @@ async def cb_sell_category(
             .order_by(Product.id)
         )
         products = list(result.scalars().all())
+        products, prices = await _priced_products(session, products, category)
     if not products:
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
         return
@@ -181,7 +216,10 @@ async def cb_sell_category(
     await answer_or_edit(
         callback,
         title,
-        sell_country_keyboard(lang, products, kind),
+        sell_country_keyboard(
+            lang, products, kind, prices=prices,
+            per_unit=(category == "play_credit"),
+        ),
     )
 
 
@@ -206,6 +244,7 @@ async def cb_sell_product(
         # 30 Nov 19:51 stars).
         await state.update_data(
             product_id=str(product.id),
+            product_name=product.name,
             product_kind=product.kind,
             min_qty=str(price.min_qty),
             max_qty=str(price.max_qty),
@@ -215,7 +254,11 @@ async def cb_sell_product(
             "enter_custom_amount_star" if product.kind == "star"
             else "enter_custom_amount"
         )
-        await answer_or_edit(callback, t(prompt_key, lang), back_home_keyboard(lang))
+        await answer_or_edit(
+            callback,
+            t(prompt_key, lang, min_q=qty_str(price.min_qty), max_q=qty_str(price.max_qty)),
+            back_home_keyboard(lang),
+        )
         return
     if product is None or price is None or price.sell_rate is None:
         await answer_or_edit(callback, t("not_configured", lang), back_home_keyboard(lang))
@@ -225,6 +268,7 @@ async def cb_sell_product(
     await state.update_data(category=product.kind)
     await state.update_data(
         product_id=str(product.id),
+        product_name=product.name,
         rate=str(price.sell_rate),
         min_qty=str(price.min_qty),
         max_qty=str(price.max_qty),
@@ -266,6 +310,9 @@ async def cb_sell_product(
     await answer_or_edit(
         callback,
         f"{product.name}\n"
+        # Audit fix (4 Dec 2026): the per-unit rate was hidden until
+        # AFTER the user typed a quantity — show it up front.
+        f"💰 Rate: {money_str(price.sell_rate)} BDT per unit\n"
         + t("enter_quantity", lang, min_q=qty_str(price.min_qty), max_q=qty_str(price.max_qty)),
         back_home_keyboard(lang),
     )
@@ -289,7 +336,14 @@ async def sell_quantity(message: Message, lang: str, state: FSMContext, session_
         fee = await admin_svc.get_fee(session)
     payout_shown = max(Decimal("0"), payout - fee)
     await state.update_data(quantity=str(quantity), payout=str(payout), fee=str(fee))
-    estimated = t("sell_estimated", lang, payout=money_str(payout_shown), rate=money_str(Decimal(data["rate"])))
+    # Audit fix (4 Dec 2026): the estimate showed payout + rate but
+    # not WHICH product or quantity — the user could not verify what
+    # they were about to confirm.
+    estimated = (
+        f"📦 {data.get('product_name', '—')}\n"
+        f"🔢 Quantity: {qty_str(quantity)}\n"
+        + t("sell_estimated", lang, payout=money_str(payout_shown), rate=money_str(Decimal(data["rate"])))
+    )
     if fee > 0:
         estimated += f"\n🧾 Fee: {money_str(fee)} BDT"
     await message.answer(
@@ -306,15 +360,21 @@ async def sell_custom_amount(
     goes straight to the admin: saved as a ticket + the admin is notified,
     and the user gets a Contact Admin button."""
     data = await state.get_data()
+    # Audit fix (4 Dec 2026): the invalid-input reply always showed
+    # the POINTS prompt, even for stars — pick the prompt by kind,
+    # and state the valid range instead of making the user guess.
+    is_star = data.get("product_kind", "point_sell") == "star"
     quantity = is_valid_quantity(message.text or "")
     if (
         quantity is None
         or quantity < Decimal(data["min_qty"])
         or quantity > Decimal(data["max_qty"])
     ):
-        await message.answer(t("enter_custom_amount", lang))
+        await message.answer(t(
+            "enter_custom_amount_star" if is_star else "enter_custom_amount",
+            lang, min_q=qty_str(data["min_qty"]), max_q=qty_str(data["max_qty"]),
+        ))
         return
-    is_star = data.get("product_kind", "point_sell") == "star"
     unit = "stars" if is_star else "points"
     item_name = "Telegram Stars" if is_star else "Play Points"
     async with session_factory() as session:
@@ -363,6 +423,15 @@ async def cb_sell_confirm(
         await state.clear()
         await answer_or_edit(callback, t("session_expired", lang), home_keyboard(lang))
         return
+    # Audit fix (4 Dec 2026): this handler has no StateFilter, so a
+    # Confirm tapped on an OLD message while the user is already in
+    # the coupon proof flow (gpa_id / screenshot) re-ran the coupon
+    # branch and sent a duplicate GPA ask. Ignore it — the flow is
+    # already in progress on the current message.
+    current_state = await state.get_state()
+    if current_state in (SellStates.gpa_id.state, SellStates.screenshot.state):
+        await callback.answer()
+        return
     kind = data.get("kind", "sell")
     product_name = data.get("category", "—")
     fee = Decimal(data.get("fee", "0") or "0")
@@ -372,6 +441,11 @@ async def cb_sell_confirm(
         await state.set_state(SellStates.gpa_id)
         await answer_or_edit(callback, t("coupon_gpa_ask", lang), back_home_keyboard(lang))
         return
+    # Audit fix (4 Dec 2026): clear the state BEFORE creating the
+    # order — a double-tap Confirm otherwise races past the guard
+    # above and creates two orders. `data` is already loaded, so
+    # nothing below needs the live state.
+    await state.clear()
     try:
         async with session_factory() as session:
             if kind == "quick_sell":
@@ -441,7 +515,10 @@ async def msg_sell_gpa_id(message: Message, lang: str, state: FSMContext, sessio
             return
     await state.update_data(gpa_id=gpa_id)
     await state.set_state(SellStates.screenshot)
-    await message.answer(t("coupon_screenshot_ask", lang))
+    # Audit fix (4 Dec 2026): this ask had no keyboard — no Back,
+    # no Home, no exit at all. A wrong step here left the user stuck
+    # (only /start got them out).
+    await message.answer(t("coupon_screenshot_ask", lang), reply_markup=back_home_keyboard(lang))
 
 
 @router.message(SellStates.screenshot)
@@ -452,14 +529,15 @@ async def msg_sell_screenshot(message: Message, lang: str, state: FSMContext, se
     the buy/deposit screenshot flow). Anything that is not a photo
     gets a re-prompt."""
     if proofs_svc.pick_photo(message) is None:
-        await message.answer(t("invalid_screenshot", lang))
+        # Audit fix (4 Dec 2026): the re-prompt had no keyboard either.
+        await message.answer(t("invalid_screenshot", lang), reply_markup=back_home_keyboard(lang))
         return
     data = await state.get_data()
     proofs_svc.discard_proof(data.get("proof_tmp"))
     try:
         tmp_path = await proofs_svc.download_proof(message.bot, message)
     except Exception:
-        await message.answer(t("invalid_screenshot", lang))
+        await message.answer(t("invalid_screenshot", lang), reply_markup=back_home_keyboard(lang))
         return
     await state.update_data(proof_tmp=str(tmp_path))
     product_name = data.get("category", "—")
@@ -490,6 +568,9 @@ async def cb_sell_confirm_proof(
         await state.clear()
         await answer_or_edit(callback, t("session_expired", lang), home_keyboard(lang))
         return
+    # Audit fix (4 Dec 2026): clear the state BEFORE creating the
+    # order — same double-tap race as the other confirm handlers.
+    await state.clear()
     kind = data.get("kind", "sell")
     product_name = data.get("category", "—")
     fee = Decimal(data.get("fee", "0") or "0")

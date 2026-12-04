@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from aiogram.exceptions import TelegramRetryAfter
 from sqlalchemy import select
 
 from app.models import BroadcastLog, User
@@ -38,6 +39,22 @@ async def send_broadcast(bot, session_factory, text_en: str, text_bn: str) -> tu
         try:
             await bot.send_message(telegram_id, text)
             sent += 1
+        except TelegramRetryAfter as exc:
+            # Audit fix (4 Dec 2026): a 429 used to count as a plain
+            # failure and the broadcast ploughed on at 20 msgs/sec,
+            # under-delivering. Honour retry_after, then retry once.
+            wait = max(0, exc.retry_after)
+            logger.warning(
+                "broadcast: flood control, waiting %ss before retry for %s",
+                wait, telegram_id,
+            )
+            await asyncio.sleep(wait)
+            try:
+                await bot.send_message(telegram_id, text)
+                sent += 1
+            except Exception:
+                failed += 1
+                logger.warning("broadcast failed for %s", telegram_id, exc_info=True)
         except Exception:
             failed += 1
             logger.warning("broadcast failed for %s", telegram_id, exc_info=True)

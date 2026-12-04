@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import shutil
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -42,7 +41,7 @@ from app.models import (
 from app.services import admin as admin_svc
 from app.services import group_posts as group_posts_svc
 from app.services import reports as reports_svc
-from app.utils import money_str, utcnow
+from app.utils import dhaka_now, money_str, utcnow
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +90,9 @@ def _waiting_str(value) -> str:
 
 async def daily_report_text(session) -> str:
     """#15: yesterday's numbers + what's still waiting."""
-    yesterday = utcnow() - timedelta(days=1)
+    # Audit fix (4 Dec 2026): yesterday is a DHAKA day — the old code
+    # used UTC, so 00:00–05:59 Dhaka activity landed in the wrong day.
+    yesterday = dhaka_now() - timedelta(days=1)
     report = await reports_svc.daily_report(session, yesterday)
     pending = await _pending_summary(session)
     lines = [
@@ -206,14 +207,30 @@ def _db_path(settings) -> Path | None:
 def weekly_backup(settings, now: datetime) -> str | None:
     """#40: copy the SQLite DB into <db_dir>/backups/ and keep the last
     4 weekly copies. Returns the copy path, or None when there is
-    nothing to back up (Postgres, or the file is missing)."""
+    nothing to back up (Postgres, or the file is missing).
+
+    Audit fix (4 Dec 2026): the old shutil.copyfile took a raw copy
+    of the LIVE database file — a copy taken mid-write can be torn /
+    inconsistent. SQLite's online backup API reads a consistent
+    snapshot instead."""
     path = _db_path(settings)
     if path is None or not path.exists():
         return None
     folder = path.parent / "backups"
     folder.mkdir(parents=True, exist_ok=True)
     dest = folder / f"play_point-{now.strftime('%Y-%m-%d')}.db"
-    shutil.copyfile(path, dest)
+    import sqlite3  # noqa: PLC0415
+
+    dest.unlink(missing_ok=True)
+    src = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        dst = sqlite3.connect(dest)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
     keep = sorted(folder.glob("play_point-*.db"), key=lambda p: p.name)[-4:]
     for old in folder.glob("play_point-*.db"):
         if old not in keep:
@@ -269,11 +286,17 @@ async def send_scheduled_announcements(bot, session) -> list[str]:
     return posted
 
 
-async def _send_group(bot, chat_id: int, text: str) -> None:
+async def _send_group(bot, chat_id: int, text: str) -> bool:
+    """Post to a group; True when it landed. Audit fix (4 Dec 2026):
+    this used to swallow failures and return nothing, so the weekly
+    marker was set even when the post never arrived — the whole week
+    was lost with no retry."""
     try:
         await bot.send_message(chat_id, text)
+        return True
     except Exception as exc:  # noqa: BLE001 - best effort, never crash
         logger.warning("scheduler: failed to post to group %s: %s", chat_id, exc)
+        return False
 
 
 async def tick_once(bot, session_factory, settings, now: datetime | None = None) -> list[str]:
@@ -295,10 +318,13 @@ async def tick_once(bot, session_factory, settings, now: datetime | None = None)
         last_weekly = await admin_svc.get_setting(session, "scheduler_last_weekly", "")
         if last_weekly != week and ((now.weekday() == 6 and now.hour >= 21)
                                     or now.weekday() == 0):
-            await _send_group(bot, group_posts_svc.payment_proof_group_id(),
-                              await weekly_totals_text(session))
-            await admin_svc.set_setting(session, "scheduler_last_weekly", week)
-            ran.append("weekly_totals")
+            sent = await _send_group(bot, group_posts_svc.payment_proof_group_id(),
+                                     await weekly_totals_text(session))
+            if sent:
+                # Only mark the week done when the post actually
+                # landed — otherwise Monday's catch-up retries it.
+                await admin_svc.set_setting(session, "scheduler_last_weekly", week)
+                ran.append("weekly_totals")
         # #17 pile-up alert — at most once per 6 hours.
         last_alert = await admin_svc.get_setting(session, "scheduler_last_pileup_alert", "")
         alert_due = True

@@ -74,7 +74,7 @@ from app.services import reports as reports_svc
 from app.services import users as users_svc
 from app.services import wallet as wallet_svc
 from app.i18n import t
-from app.utils import mask_account, money_str, utcnow
+from app.utils import dhaka_now, mask_account, money_str, utcnow
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
@@ -518,7 +518,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                 # Friendly status text for the overview table (the badge
                 # class still comes from the raw status).
                 o.status_text = _status_text(o.status)
-            now = utcnow()
+            now = dhaka_now()
             daily = await reports_svc.daily_report(session, now)
             monthly = await reports_svc.monthly_report(session, now.year, now.month)
             # Pending attention: EVERYTHING waiting — orders, deposits,
@@ -596,7 +596,10 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                     "amount": "FREE",
                     "detail_url": f"/free-accounts/{fa.id}",
                     "proof_url": None,
-                    "approve_url": f"/free-accounts/{fa.id}/approve",
+                    # Audit fix (4 Dec 2026): Approve was live before
+                    # logout even though the detail page says it only
+                    # opens after logout — tapping it just errored.
+                    "approve_url": f"/free-accounts/{fa.id}/approve" if fa.logged_out else None,
                     "reject_url": f"/free-accounts/{fa.id}/reject",
                 }))
             unread = (await session.execute(
@@ -1711,7 +1714,7 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
                     "waiting": _waiting_str(r.created_at) if r.status == "pending" else "—",
                     "created": _fmt(r.created_at), "url": f"/free-accounts/{r.id}",
                     **_list_action_buttons(
-                        f"/free-accounts/{r.id}/approve" if r.status == "pending" else None,
+                        f"/free-accounts/{r.id}/approve" if r.status == "pending" and r.logged_out else None,
                         f"/free-accounts/{r.id}/reject" if r.status == "pending" else None,
                         "/free-accounts"),
                 })
@@ -1788,7 +1791,11 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
         if req.status == "pending":
             # Approve stays a 1-tap button; Reject lives in its own form
             # below so the admin can add the reason with it.
-            actions += [("Approve", f"/free-accounts/{req.id}/approve", True)]
+            # Audit fix (4 Dec 2026): Approve was shown before logout
+            # even though the page says it only opens after logout —
+            # tapping it just errored. Hide it until logged_out.
+            if req.logged_out:
+                actions += [("Approve", f"/free-accounts/{req.id}/approve", True)]
             reject_form = {"action": f"/free-accounts/{req.id}/reject"}
         steps = [
             ("1 · Request received", "done"),
@@ -2578,7 +2585,10 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
     @app.get("/reports", response_class=HTMLResponse)
     async def reports_page(request: Request):
         await admin_tid(request)
-        now = datetime.now()
+        # Audit fix (4 Dec 2026): "Today" is a Dhaka day — the old
+        # server-local now() is UTC on Render, so 00:00–05:59 Dhaka
+        # activity counted in the wrong day.
+        now = dhaka_now()
         async with session_factory() as session:
             stats = await admin_svc.admin_stats(session)
             daily = await reports_svc.daily_report(session, now)
@@ -2813,7 +2823,27 @@ def create_admin_app(session_factory, settings: Settings, bot=None) -> FastAPI:
             raise HTTPException(404, "database file not found")
         copy = Path("data") / f"play_point-backup-{datetime.now().strftime('%Y%m%d-%H%M%S')}.db"
         copy.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(path, copy)
-        return FileResponse(str(copy), filename=copy.name)
+        # Audit fix (4 Dec 2026): the old shutil.copyfile took a raw
+        # copy of the live DB (torn mid-write) and left a permanent
+        # timestamped copy in data/ on EVERY download. Use SQLite's
+        # online backup API for a consistent snapshot, and delete the
+        # temp copy once the response is sent.
+        import sqlite3  # noqa: PLC0415
+
+        from starlette.background import BackgroundTask  # noqa: PLC0415
+
+        src = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            dst = sqlite3.connect(copy)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+        finally:
+            src.close()
+        return FileResponse(
+            str(copy), filename=copy.name,
+            background=BackgroundTask(copy.unlink, missing_ok=True),
+        )
 
     return app

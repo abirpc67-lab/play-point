@@ -5,6 +5,10 @@ then use it — never hard-code user-facing text in handlers.
 """
 from __future__ import annotations
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 STRINGS: dict[str, dict[str, str]] = {
     "welcome": {
         "en": "👋 Welcome to PLAY POINT!\n\n🛒 Buy • Sell • Trade • Earn\n\nBuy and sell Play Points safely — wallet, orders and receipts, all in one place.\n\n✅ Trusted Transactions • 100% Safe & Secure\n\n💬 Join our groups:\n✅ Payment Proof: https://t.me/+QcDsvtIQMXxjYWI1\n🆘 Main & Support Group: https://t.me/+5ImL-ulVZQFlZGFl\n\nChoose your language / ভাষা বেছে নিন:",
@@ -77,6 +81,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "free_pp_confirm_note": {"en": "The admin will log in once to turn on Play Points, then approve. Tap Confirm to send the request.", "bn": "Admin একবার login করে Play Points on করবে, তারপর approve করবে। Request পাঠাতে Confirm চাপো।"},
     "free_pp_created": {"en": "✅ Request created! The admin will enable Play Points on your account and approve it here. You will get a message when it is ready.", "bn": "✅ Request তৈরি হয়েছে! Admin তোমার account-এ Play Points on করে এখানেই approve করবে। Ready হলে message পাবে।"},
     "free_pp_already": {"en": "⛔ You already have a free account request (pending or approved). One free account per user.", "bn": "⛔ তোমার একটা free account request already আছে (pending বা approved)। একজন user একবারই free পাবে।"},
+    "free_attempt_used": {"en": "⛔ You already used your free attempt once, so you cannot get a free attempt again. One free attempt per user.", "bn": "⛔ আপনি free attempt একবার করেছেন, সেজন্য আপনি আর free attempt পাবেন না। একজন user একবারই free attempt পাবে।"},
     "free_pp_invalid_email": {"en": "❌ That does not look like an email. Send a valid email, e.g. name@gmail.com", "bn": "❌ এটা email মনে হচ্ছে না। সঠিক email পাঠাও, যেমন name@gmail.com"},
     "free_pp_cancelled": {"en": "Cancelled. No request was created.", "bn": "Cancel করা হয়েছে। কোনো request তৈরি হয়নি।"},
     "free_pp_approved_user": {"en": "🎉 Your free Play Points account is ready! The admin enabled Play Points on your account.", "bn": "🎉 তোমার free Play Points account ready! Admin তোমার account-এ Play Points on করে দিয়েছে।"},
@@ -174,6 +179,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "💰 Estimated payout: {payout} BDT\n\nConfirm this sell order?",
         "bn": "💰 আনুমানিক পেমেন্ট: {payout} BDT\n\nএই বিক্রির অর্ডারটি নিশ্চিত করবেন?",
     },
+    "sell_cat_play_credit": {"en": "🎮 Play Credit", "bn": "🎮 Play Credit"},
+    "sell_cat_point_sell": {"en": "🪙 Point Sell", "bn": "🪙 Point Sell"},
+    "sell_cat_star": {"en": "⭐ Star Sell", "bn": "⭐ Star Sell"},
     "coupon_gpa_ask": {
         "en": "🔢 Send your Google Play Order ID.\nIt starts with GPA. — like GPA.1234-1234-1234-12345.\n\nYou can find it in Play Store → Payments & subscriptions → Budget & history (tap the order to see it).",
         "bn": "🔢 আপনার Google Play Order ID পাঠান।\nএটা GPA. দিয়ে শুরু হয় — যেমন GPA.1234-1234-1234-12345।\n\nPlay Store → Payments & subscriptions → Budget & history-তে পাবেন (order-এ tap করলে দেখা যাবে)।",
@@ -197,8 +205,8 @@ STRINGS: dict[str, dict[str, str]] = {
     # --- Guided buy (owner order 2 Dec 2026): first-time guide, step
     # numbers, one-line help per step, email ask, help/admin contact.
     "buy_guide": {
-        "en": "🛒 How to buy — in 3 easy steps:\n\n1️⃣ Choose a product\n2️⃣ Send the money with bKash / Nagad (Send Money)\n3️⃣ Send your TrxID + a screenshot of the payment\n\n✅ The admin checks it and your account is ready!\n\n😕 Don't understand something? Tap below and talk to the admin — he will help you.",
-        "bn": "🛒 কিভাবে কিনবে — ৩ সহজ ধাপে:\n\n1️⃣ Product বাছো\n2️⃣ bKash / Nagad দিয়ে টাকা পাঠাও (Send Money)\n3️⃣ TrxID + পেমেন্টের screenshot পাঠাও\n\n✅ Admin check করে দিলেই তোমার account ready!\n\n😕 কিছু বুঝতে না পারলে নিচে Admin-এর সাথে কথা বলো — সে সাহায্য করবে।",
+        "en": "🛒 How to buy — in a few easy steps:\n\n1️⃣ Choose a product\n2️⃣ Send the money with bKash / Nagad (Send Money)\n3️⃣ Send your TrxID + a screenshot of the payment\n\n✅ The admin checks it and your account is ready!\n\n😕 Don't understand something? Tap below and talk to the admin — he will help you.",
+        "bn": "🛒 কিভাবে কিনবে — কয়েক সহজ ধাপে:\n\n1️⃣ Product বাছো\n2️⃣ bKash / Nagad দিয়ে টাকা পাঠাও (Send Money)\n3️⃣ TrxID + পেমেন্টের screenshot পাঠাও\n\n✅ Admin check করে দিলেই তোমার account ready!\n\n😕 কিছু বুঝতে না পারলে নিচে Admin-এর সাথে কথা বলো — সে সাহায্য করবে।",
     },
     "buy_guide_got_it": {"en": "✅ Got it, I want to buy", "bn": "✅ বুঝেছি, কিনতে চাই"},
     "buy_need_help": {"en": "🆘 Need help?", "bn": "🆘 সাহায্য লাগবে?"},
@@ -206,14 +214,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "🆘 Don't worry — it is easy!\n\n{help}\n\nStill stuck? Tap below and talk to the admin — he will help you.",
         "bn": "🆘 চিন্তা কোরো না — এটা সহজ!\n\n{help}\n\nতাও আটকে গেলে নিচে Admin-এর সাথে কথা বলো — সে সাহায্য করবে।",
     },
-    "buy_step_label": {"en": "ধাপ {n}/{total}", "bn": "ধাপ {n}/{total}"},
+    "buy_step_label": {"en": "Step {n}/{total}", "bn": "ধাপ {n}/{total}"},
     "buy_help_package": {
         "en": "👉 Tap the product you want to buy — the price is shown on the button.",
         "bn": "👉 যে product কিনতে চাও, সেটাতে tap করো — দাম button-এই লেখা আছে।",
     },
     "buy_help_quantity": {
-        "en": "👉 Tap a number below (1, 2, 3, 5, 10) — or just type how many you want.",
-        "bn": "👉 নিচের একটা সংখ্যায় tap করো (১, ২, ৩, ৫, ১০) — অথবা কতটা চাও লিখে পাঠাও।",
+        "en": "👉 Tap a number below — or just type how many you want.",
+        "bn": "👉 নিচের একটা সংখ্যায় tap করো — অথবা কতটা চাও লিখে পাঠাও।",
     },
     "buy_help_email": {
         "en": "👉 Send your own Google email — the account will be delivered to this email.",
@@ -284,12 +292,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "bn": "🧾 অর্ডারের বিবরণ\n\n📦 পরিমাণ: {quantity}\n💰 মোট: {total} BDT\n🧾 রেফারেন্স: {reference}",
     },
     "enter_custom_amount": {
-        "en": "✏️ Enter the amount of points you want to sell:",
-        "bn": "✏️ কত পয়েন্ট বিক্রি করবেন লিখুন:",
+        "en": "✏️ Enter the amount of points you want to sell ({min_q}–{max_q}):",
+        "bn": "✏️ কত পয়েন্ট বিক্রি করবেন লিখুন ({min_q}–{max_q}):",
     },
     "enter_custom_amount_star": {
-        "en": "✏️ Enter the amount of stars you want to sell:",
-        "bn": "✏️ কত স্টার বিক্রি করবেন লিখুন:",
+        "en": "✏️ Enter the amount of stars you want to sell ({min_q}–{max_q}):",
+        "bn": "✏️ কত স্টার বিক্রি করবেন লিখুন ({min_q}–{max_q}):",
     },
     "custom_request_sent": {
         "en": "✅ Request sent!\n🔢 Amount: {amount} points\n\nThe admin will contact you soon — or tap below to message him directly.",
@@ -310,6 +318,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "admin_payments": {"en": "💳 Payments", "bn": "💳 পেমেন্ট"},
     "admin_reports": {"en": "📊 Reports", "bn": "📊 রিপোর্ট"},
     "admin_free_accounts": {"en": "🎮 Free Accounts", "bn": "🎮 Free Accounts"},
+    "admin_cancellations": {"en": "🚫 Cancellations", "bn": "🚫 বাতিলের আবেদন"},
     "admin_system": {"en": "⚙️ System", "bn": "⚙️ সিস্টেম"},
     "enter_withdraw_amount": {
         "en": "💵 Enter withdrawal amount (BDT). Minimum: 10 BDT. Available: {balance} BDT:",
@@ -344,8 +353,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bn": "⚠️ আপনার wallet balance ১০০ BDT-এর নিচে — শীঘ্রই top-up করুন, নইলে order আটকে যাবে।",
     },
     "duplicate_reference_warning": {
-        "en": "⚠️ This TrxID was already used before! Check the number again — if you typed it wrong, send the correct one now.",
-        "bn": "⚠️ এই TrxID আগেও use হয়েছে! আবার check করো — ভুল লিখে থাকলে সঠিক TrxID এখনই পাঠাও।",
+        "en": "⚠️ This TrxID was already used before! If you typed it wrong, tap ⬅️ Back and start again with the correct one — otherwise continue, and the admin will check it.",
+        "bn": "⚠️ এই TrxID আগেও use হয়েছে! ভুল লিখে থাকলে ⬅️ Back চাপ দিয়ে সঠিক TrxID দিয়ে আবার শুরু করো — নইলে এগিয়ে যাও, admin check করবে।",
     },
     "birthday_wish": {
         "en": "🎂 Happy Birthday! 🎉 Wishing you a wonderful year ahead — from the PLAY POINT family. 🎁",
@@ -419,8 +428,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "bn": "⛔ এটি শুধু অ্যাডমিনদের জন্য।",
     },
     "admin_dashboard": {
-        "en": "🛠️ Admin Dashboard\n\n👥 Users: {users} (Active: {active})\n📋 Orders: {orders} | Pending: {pending} | Completed: {completed} | Cancelled: {cancelled}\n⬇️ Deposit requests: {deposits} | ⬆️ Withdrawal requests: {withdrawals}\n⬇️ Total Credit: {credits} ({credits_bdt} BDT)\n⬆️ Total Debit: {debits} ({debits_bdt} BDT)\n📅 Daily report: {daily} | 🗓️ Monthly report: {monthly}",
-        "bn": "🛠️ অ্যাডমিন ড্যাশবোর্ড\n\n👥 ব্যবহারকারী: {users} (সক্রিয়: {active})\n📋 অর্ডার: {orders} | Pending: {pending} | Completed: {completed} | Cancelled: {cancelled}\n⬇️ ডিপোজিট অনুরোধ: {deposits} | ⬆️ উত্তোলন অনুরোধ: {withdrawals}\n⬇️ মোট ক্রেডিট: {credits} ({credits_bdt} BDT)\n⬆️ মোট ডেবিট: {debits} ({debits_bdt} BDT)\n📅 দৈনিক রিপোর্ট: {daily} | 🗓️ মাসিক রিপোর্ট: {monthly}",
+        "en": "🛠️ Admin Dashboard\n\n👥 Users: {users} (Active: {active})\n📋 Orders: {orders} | Pending: {pending} | Completed: {completed} | Cancelled: {cancelled}\n⬇️ Deposit requests: {deposits} | ⬆️ Withdrawal requests: {withdrawals}\n⬇️ Total Credit: {credits} BDT\n⬆️ Total Debit: {debits} BDT\n📅 Daily report: {daily} | 🗓️ Monthly report: {monthly}",
+        "bn": "🛠️ অ্যাডমিন ড্যাশবোর্ড\n\n👥 ব্যবহারকারী: {users} (সক্রিয়: {active})\n📋 অর্ডার: {orders} | Pending: {pending} | Completed: {completed} | Cancelled: {cancelled}\n⬇️ ডিপোজিট অনুরোধ: {deposits} | ⬆️ উত্তোলন অনুরোধ: {withdrawals}\n⬇️ মোট ক্রেডিট: {credits} BDT\n⬆️ মোট ডেবিট: {debits} BDT\n📅 দৈনিক রিপোর্ট: {daily} | 🗓️ মাসিক রিপোর্ট: {monthly}",
     },
     "unknown": {"en": "❓ I did not understand that. Use /start to open the menu.", "bn": "❓ বুঝতে পারিনি। মেনু খুলতে /start দিন।"},
     "rate_limited": {
@@ -450,9 +459,16 @@ def t(key: str, lang: str = "en", **kwargs) -> str:
     """Translate *key* to *lang* ('bn' or 'en'), formatting kwargs."""
     lang = lang if lang in ("bn", "en") else "en"
     template = STRINGS.get(key, {}).get(lang) or STRINGS.get(key, {}).get("en", key)
+    if template == key:
+        # Audit fix (4 Dec 2026): a missing key used to fail silently
+        # and show the raw key to the user. Log it so it gets fixed.
+        logger.warning("i18n: missing key %r", key)
     try:
         return template.format(**kwargs)
-    except KeyError:
+    except KeyError as exc:
+        # Same for a missing placeholder — raw "{placeholder}" text
+        # reached users instead of failing loudly in tests.
+        logger.warning("i18n: key %r missing placeholder %s", key, exc)
         return template
 
 

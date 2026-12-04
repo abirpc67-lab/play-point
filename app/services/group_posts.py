@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -61,17 +61,27 @@ def main_group_chat_id() -> int:
 SEP = "────────────────"
 
 
+def _as_dhaka(when: datetime | None) -> datetime:
+    """Naive datetimes are UTC (SQLite stores naive UTC) — normalise
+    to aware UTC first. Audit fix (4 Dec 2026): astimezone() on a
+    naive value silently treats it as server-local time, which is
+    wrong by the server's UTC offset."""
+    if when is None:
+        return datetime.now(DHAKA)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when.astimezone(DHAKA)
+
+
 def dhaka_now_str(when: datetime | None = None) -> str:
     """'01 Dec 2026, 02:15 PM' in Asia/Dhaka (short form, kept for logs)."""
-    moment = when.astimezone(DHAKA) if when is not None else datetime.now(DHAKA)
-    return moment.strftime("%d %b %Y, %I:%M %p")
+    return _as_dhaka(when).strftime("%d %b %Y, %I:%M %p")
 
 
 def dhaka_long_str(when: datetime | None = None) -> str:
     """'Tuesday, 01 December 2026 at 02:15:00 PM' in Asia/Dhaka —
     the Satu Digital purchase-post date format."""
-    moment = when.astimezone(DHAKA) if when is not None else datetime.now(DHAKA)
-    return moment.strftime("%A, %d %B %Y at %I:%M:%S %p")
+    return _as_dhaka(when).strftime("%A, %d %B %Y at %I:%M:%S %p")
 
 
 def mask_buyer(name: str | None, telegram_id: int | None) -> str:

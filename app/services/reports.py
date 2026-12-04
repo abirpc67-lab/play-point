@@ -3,11 +3,28 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 
 from app.models import Order, Transaction, User, WalletLedger
+
+DHAKA = ZoneInfo("Asia/Dhaka")
+
+
+def _dhaka_day_bounds(day: datetime | date) -> tuple[datetime, datetime]:
+    """Half-open UTC bounds [start, end) for one Dhaka calendar day.
+    Stored created_at values are naive UTC, so the Dhaka day is
+    converted to UTC first. Audit fix (4 Dec 2026): the daily report
+    used to window a UTC day, counting 00:00–05:59 Dhaka activity in
+    the wrong day — and the old `<= 23:59:59` end dropped rows from
+    the last second of the day."""
+    dhaka_date = day.date() if isinstance(day, datetime) else day
+    start_dhaka = datetime(
+        dhaka_date.year, dhaka_date.month, dhaka_date.day, tzinfo=DHAKA)
+    start = start_dhaka.astimezone(timezone.utc).replace(tzinfo=None)
+    return start, start + timedelta(days=1)
 
 
 def _to_csv(rows: list[dict]) -> str:
@@ -77,33 +94,35 @@ async def users_csv(session) -> str:
     ])
 
 
-async def daily_report(session, day: datetime) -> dict:
-    start = day.replace(hour=0, minute=0, second=0, microsecond=0)
-    end = start.replace(hour=23, minute=59, second=59)
+async def daily_report(session, day: datetime | date) -> dict:
+    """One Dhaka calendar day — pass a Dhaka datetime (or date).
+    All callers must pass Dhaka 'now', never UTC."""
+    start, end = _dhaka_day_bounds(day)
     orders = (await session.execute(
         select(func.count(Order.id)).where(
-            Order.created_at >= start, Order.created_at <= end
+            Order.created_at >= start, Order.created_at < end
         )
     )).scalar_one()
     completed = (await session.execute(
         select(func.count(Order.id)).where(
-            Order.created_at >= start, Order.created_at <= end,
+            Order.created_at >= start, Order.created_at < end,
             Order.status == "completed",
         )
     )).scalar_one()
     volume = (await session.execute(
         select(func.coalesce(func.sum(Order.total_amount), 0)).where(
-            Order.created_at >= start, Order.created_at <= end,
+            Order.created_at >= start, Order.created_at < end,
             Order.status == "completed",
         )
     )).scalar_one()
     new_users = (await session.execute(
         select(func.count(User.id)).where(
-            User.created_at >= start, User.created_at <= end
+            User.created_at >= start, User.created_at < end
         )
     )).scalar_one()
+    dhaka_date = day.date() if isinstance(day, datetime) else day
     return {
-        "date": start.date().isoformat(),
+        "date": dhaka_date.isoformat(),
         "orders": int(orders),
         "completed_orders": int(completed),
         "completed_volume_bdt": float(volume),
@@ -112,8 +131,14 @@ async def daily_report(session, day: datetime) -> dict:
 
 
 async def monthly_report(session, year: int, month: int) -> dict:
-    start = datetime(year, month, 1, tzinfo=timezone.utc)
-    end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=timezone.utc)
+    """One Dhaka calendar month (year/month are Dhaka)."""
+    start_dhaka = datetime(year, month, 1, tzinfo=DHAKA)
+    if month == 12:
+        end_dhaka = datetime(year + 1, 1, 1, tzinfo=DHAKA)
+    else:
+        end_dhaka = datetime(year, month + 1, 1, tzinfo=DHAKA)
+    start = start_dhaka.astimezone(timezone.utc).replace(tzinfo=None)
+    end = end_dhaka.astimezone(timezone.utc).replace(tzinfo=None)
     orders = (await session.execute(
         select(func.count(Order.id)).where(
             Order.created_at >= start, Order.created_at < end

@@ -1,6 +1,7 @@
 """PLAY POINT — shared handler helpers."""
 from __future__ import annotations
 
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.bot.keyboards import dashboard_keyboard
@@ -149,6 +150,13 @@ async def render_dashboard(target, session_factory, user, lang: str) -> None:
     if _is_callback(target):
         try:
             await target.message.edit_text(text, reply_markup=keyboard)
+        except TelegramBadRequest as exc:
+            # Audit fix (4 Dec 2026): tapping a button whose text is
+            # unchanged raises "message is not modified" — the old
+            # catch-all re-sent the whole dashboard as a NEW message,
+            # so the user got a duplicate. Swallow that case only.
+            if "message is not modified" not in str(exc):
+                await target.message.answer(text, reply_markup=keyboard)
         except Exception:
             await target.message.answer(text, reply_markup=keyboard)
         await target.answer()
@@ -160,6 +168,12 @@ async def answer_or_edit(target, text: str, reply_markup=None) -> None:
     if _is_callback(target):
         try:
             await target.message.edit_text(text, reply_markup=reply_markup)
+        except TelegramBadRequest as exc:
+            # Audit fix (4 Dec 2026): "message is not modified" (a tap
+            # whose text is unchanged) used to re-send the whole text
+            # as a NEW message — a duplicate. Swallow that case only.
+            if "message is not modified" not in str(exc):
+                await target.message.answer(text, reply_markup=reply_markup)
         except Exception:
             await target.message.answer(text, reply_markup=reply_markup)
         await target.answer()

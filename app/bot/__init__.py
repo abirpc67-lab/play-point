@@ -39,6 +39,27 @@ def create_dispatcher(session_factory, settings: Settings) -> Dispatcher:
         # Never log update content that might contain secrets.
         exc = event.exception
         logger.exception("bot error: %s: %s", type(exc).__name__, exc)
+        # Audit fix (4 Dec 2026): the handler only logged — the user
+        # got NOTHING (a spinner that never ends) when a confirm or
+        # any other handler crashed. Tell them something went wrong
+        # instead. Best effort only: answering can itself fail (e.g.
+        # the user blocked the bot), and that must never raise here.
+        try:
+            from aiogram.types import CallbackQuery as _CbQuery  # noqa: PLC0415
+            from aiogram.types import Message as _Msg  # noqa: PLC0415
+
+            from app.i18n import t as _t  # noqa: PLC0415
+
+            update = event.update
+            text = _t("error_generic", settings.default_language)
+            cb = update if isinstance(update, _CbQuery) else getattr(update, "callback_query", None)
+            msg = update if isinstance(update, _Msg) else getattr(update, "message", None)
+            if cb is not None:
+                await cb.answer(text, show_alert=True)
+            elif msg is not None:
+                await msg.answer(text)
+        except Exception:  # noqa: BLE001 — error reporting never raises
+            pass
         return True
 
     return dp

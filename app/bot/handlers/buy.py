@@ -189,6 +189,7 @@ async def cb_buy_package(
     is_accounts = _is_accounts_category(category)
     await state.update_data(
         product_id=product_id,
+        product_name=product.name,
         unit_price=str(price.buy_price),
         min_qty=str(price.min_qty),
         max_qty=str(price.max_qty),
@@ -325,17 +326,21 @@ async def cb_buy_method(
     method_id = int(callback.data.split(":")[2])
     data = await state.get_data()
     total = Decimal(data["quantity"]) * Decimal(data["unit_price"])
+    # Audit fix (4 Dec 2026): the method picker promises "To pay:
+    # total + fee" when a fee is set — the Send Money card must ask
+    # for that same amount, not the fee-less total.
+    fee = Decimal(data.get("fee", "0") or "0")
     async with session_factory() as session:
         method = await session.get(PaymentMethod, method_id)
     if method is None:
         await callback.answer(t("not_found", lang), show_alert=True)
         return
-    await state.update_data(method_id=method_id)
+    await state.update_data(method_id=method_id, method_name=method.name)
     await state.set_state(BuyStates.reference)
     text = (_step_prefix(lang, "reference", bool(data.get("is_accounts"))) + "\n\n"
             + t(
                 "enter_payment_ref", lang,
-                amount=money_str(total),
+                amount=money_str(total + fee),
                 method=method.name,
                 account=method.account_number,
             )
@@ -345,6 +350,21 @@ async def cb_buy_method(
     )
 
 
+@router.callback_query(F.data.startswith("buy:qty:"))
+async def cb_buy_quantity_stale(callback: CallbackQuery, lang: str):
+    """Stale quantity tap (audit fix, 4 Dec 2026): the state-filtered
+    handler above ignores taps from old messages, leaving a spinner
+    that never ends. This fallback — registered after it, so live
+    taps never reach here — answers with the expired-session notice."""
+    await callback.answer(t("session_expired", lang), show_alert=True)
+
+
+@router.callback_query(F.data.startswith("buy:m:"))
+async def cb_buy_method_stale(callback: CallbackQuery, lang: str):
+    """Stale payment-method tap — same fallback as the quantity one."""
+    await callback.answer(t("session_expired", lang), show_alert=True)
+
+
 @router.message(BuyStates.reference)
 async def buy_reference(message: Message, lang: str, state: FSMContext, session_factory):
     from app.security import validate_reference  # noqa: PLC0415
@@ -352,12 +372,9 @@ async def buy_reference(message: Message, lang: str, state: FSMContext, session_
     try:
         reference = validate_reference(message.text or "")
     except ValidationError:
-        await message.answer(
-            "❌ " + ("Invalid reference. Send the 8-10 character transaction ID "
-                     "from bKash/Nagad (letters + digits)."
-                     if lang == "en" else "ভুল রেফারেন্স। bKash/Nagad-এর ৮–১০ অক্ষরের "
-                     "ট্রানজাকশন আইডি পাঠান (অক্ষর + সংখ্যা)।")
-        )
+        # Audit fix (4 Dec 2026): was a hard-coded EN/BN literal
+        # duplicating free_pp_invalid_reference — one key, no drift.
+        await message.answer(t("free_pp_invalid_reference", lang))
         return
     # Smart batch 4 #41 — warn at entry when the TrxID was already used
     # (typo or fraud attempt). The order still goes through — the admin
@@ -391,7 +408,17 @@ async def buy_screenshot(message: Message, lang: str, state: FSMContext):
     await state.update_data(proof_tmp=str(tmp_path))
     total = Decimal(data["quantity"]) * Decimal(data["unit_price"])
     fee = Decimal(data.get("fee", "0") or "0")
-    summary = t(
+    # Audit fix (4 Dec 2026): the help text promises "product,
+    # quantity, total and TrxID" — the summary showed no product and
+    # no payment method, so the buyer could not verify what they
+    # were confirming. Names are stored in FSM state at the package
+    # / method steps (no extra DB lookups here).
+    summary = ""
+    if data.get("product_name"):
+        summary += f"📦 Product: {data['product_name']}\n"
+    if data.get("method_name"):
+        summary += f"💳 Method: {data['method_name']}\n"
+    summary += t(
         "order_summary", lang,
         quantity=data["quantity"], total=money_str(total + fee), reference=data["reference"],
     )
@@ -422,6 +449,13 @@ async def cb_buy_confirm(
         await state.clear()
         await answer_or_edit(callback, t("session_expired", lang), home_keyboard(lang))
         return
+    # Audit fix (4 Dec 2026): clear the state BEFORE creating the
+    # order — a double-tap Confirm otherwise races: both taps pass
+    # the guard above before either create commits, and two orders
+    # are created. `data` is already loaded, so nothing below needs
+    # the live state; a failed create still discards the proof and
+    # shows the error, exactly as before.
+    await state.clear()
     product_name = "—"
     fee = Decimal(data.get("fee", "0") or "0")
     try:

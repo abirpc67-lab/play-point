@@ -9,6 +9,7 @@ GROUP_LINKS; their chat IDs come from FORCE_JOIN_CHAT_IDS (same order).
 from __future__ import annotations
 
 from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
 from app.bot.handlers.common import answer_or_edit, render_dashboard
@@ -80,6 +81,7 @@ async def missing_groups(bot, telegram_id: int) -> list[str] | None:
 @router.callback_query(F.data == "join:verify")
 async def cb_verify_join(
     callback: CallbackQuery, db_user, lang: str, session_factory,
+    state: FSMContext | None = None,
 ):
     settings = get_settings()
     chat_ids = settings.force_join_chat_ids
@@ -105,6 +107,15 @@ async def cb_verify_join(
             user.join_verified = True
             language_set = bool(user.language_set)
             await session.commit()
+            # Audit fix (4 Dec 2026): a /start ref_<id> payload stashed
+            # before the join screen is applied now that the user is
+            # verified — otherwise the referral was silently lost.
+            if state is not None:
+                data = await state.get_data()
+                pending = data.get("pending_referrer_id")
+                if pending:
+                    await users_svc.apply_referral(session, db_user.telegram_id, pending)
+                    await state.update_data(pending_referrer_id=None)
     await callback.answer(t("join_verified", lang))
     if not language_set:
         # First time through: the user has never picked a language — show

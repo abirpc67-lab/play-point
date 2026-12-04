@@ -11,11 +11,14 @@ DMs otherwise), so a joiner who never started the bot gets no welcome
 from __future__ import annotations
 
 import html
+import logging
 
 from aiogram import F, Router
 from aiogram.types import Message
 
 from app.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 router = Router()
 
@@ -31,6 +34,14 @@ def main_group_chat_id() -> int:
     settings = get_settings()
     if len(settings.force_join_chat_ids) >= 2:
         return settings.force_join_chat_ids[1]
+    # Audit fix (4 Dec 2026): this hardcoded fallback used to be
+    # silent — a config change could send welcomes for the wrong
+    # group with no trace. Log loudly when it is used.
+    logger.warning(
+        "welcome: FORCE_JOIN_CHAT_IDS has fewer than 2 entries — "
+        "falling back to hardcoded Main & Support group %s",
+        MAIN_GROUP_CHAT_ID,
+    )
     return MAIN_GROUP_CHAT_ID
 
 
