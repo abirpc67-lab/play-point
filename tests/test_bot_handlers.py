@@ -598,7 +598,10 @@ async def test_free_items_menu_lists_avira_without_stock_dot(fake_state):
     assert not any("🟢" in label or "🔴" in label for label in labels)
 
 
-async def test_free_avira_detail_shows_steps_and_trial_link(fake_state):
+async def test_free_avira_detail_gated_no_link_before_claim(fake_state):
+    """Loophole fix (owner order 4 Dec 2026): the pre-claim Avira
+    card shows the steps and the claim button, but NO trial link —
+    the link appears only after claiming."""
     from app.bot.handlers import free_items as free_h  # noqa: PLC0415
     cb = FakeCallback("free:avira", user_id=642)
     await free_h.cb_free_avira(cb, lang="en")
@@ -609,11 +612,10 @@ async def test_free_avira_detail_shows_steps_and_trial_link(fake_state):
     assert "Stock" not in text
     keyboard = cb.message.edited[0][1]
     url_buttons = [b for row in keyboard.inline_keyboard for b in row if b.url]
-    assert len(url_buttons) == 1
-    assert url_buttons[0].url == "https://campaigns.avira.com/en/crm/trial/prime-trial-3m"
-    assert "Get Free Trial" in url_buttons[0].text
+    assert url_buttons == []
     labels = [b.text for row in keyboard.inline_keyboard for b in row]
     assert not any("কিনুন" in label for label in labels)
+    assert any("Avira" in label for label in labels)
 
 
 async def test_free_country_picker_usa_free_others_50_bdt(session, session_factory, fake_state):
@@ -765,14 +767,14 @@ async def test_missing_groups_and_leave_guard(session, session_factory, monkeypa
         get_settings.cache_clear()
 
 
-async def test_free_avira_legacy_claim_button_shows_link_card(fake_state):
+async def test_free_avira_legacy_claim_button_shows_gated_card(fake_state):
     from app.bot.handlers import free_items as free_h  # noqa: PLC0415
     cb = FakeCallback("free:avira:claim", user_id=643)
     await free_h.cb_free_avira_claim_legacy(cb, lang="en")
     text = cb.message.edited[0][0]
     assert "Accept and install" in text
     url_buttons = [b for row in cb.message.edited[0][1].inline_keyboard for b in row if b.url]
-    assert url_buttons[0].url == "https://campaigns.avira.com/en/crm/trial/prime-trial-3m"
+    assert url_buttons == []  # the gated card shows no link either
 
 
 async def test_display_labels():

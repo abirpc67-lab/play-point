@@ -10,11 +10,15 @@ table + free_vpn service) stays dormant in the background and can be
 re-enabled if the owner stocks accounts later.
 
 Avira claim (owner order 4 Dec 2026): the link flow never tells the
-bot anyone took it, so the card has a "✅ Avira নিয়েছি" button — one
-tap records the claim (FreeItemClaim, one per user FOREVER), auto-
-approves it (no admin step, no admin DM) and auto-posts to the
-Payment Proof group ONLY. A second tap shows "already claimed" and
-posts nothing.
+bot anyone took it, so the trial link is GATED behind the claim
+button — the card shows no link, only "🎁 Avira Free নিন". One tap
+records the claim (FreeItemClaim, one per user FOREVER), auto-
+approves it (no admin step, no admin DM), auto-posts to the
+Payment Proof group ONLY, and only then reveals the link. A repeat
+tap records nothing and posts nothing — it just shows the link
+again, so a user who lost the link can retrieve it. The bot cannot
+verify the Avira signup itself (Avira never notifies it); the claim
+tap is the "took it" signal.
 
 Free Play Points Account (owner order 1 Dec 14:05, USA-only 1 Dec 14:49):
 the user picks one of the 6 Play Credit countries, gives a Google email
@@ -108,23 +112,41 @@ async def cb_free_items_menu(callback: CallbackQuery, lang: str, state: FSMConte
 
 @router.callback_query(F.data == "free:avira")
 async def cb_free_avira(callback: CallbackQuery, lang: str):
+    """Avira card (owner order 4 Dec 2026, loophole fix): the trial
+    link is GATED behind the claim button — the card shows NO link,
+    only "🎁 Claim Avira Free". A user who taps the link straight
+    from the card and leaves without claiming was the loophole: no
+    claim, no group post. Now the link appears only after claiming.
+    (The bot cannot verify the Avira signup itself — Avira never
+    notifies it — so the claim tap is the "took it" signal.)"""
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=t("free_trial_link", lang), url=AVIRA_TRIAL_URL)],
         [InlineKeyboardButton(text=t("free_avira_claim_button", lang),
                               callback_data="free:avira:claimed")],
         *back_home_keyboard(lang).inline_keyboard,
     ])
     await answer_or_edit(
         callback,
-        t("free_item_avira_detail", lang),
+        t("free_item_avira_detail", lang)
+        + "\n\n" + t("free_avira_claim_first", lang),
         keyboard,
     )
+
+
+def _avira_link_keyboard(lang: str) -> InlineKeyboardMarkup:
+    """Keyboard that reveals the trial link — shown ONLY after a
+    claim (first tap) or to a user who already claimed (repeat tap
+    retrieving a lost link). Never on the pre-claim card."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=t("free_trial_link", lang), url=AVIRA_TRIAL_URL)],
+        *back_home_keyboard(lang).inline_keyboard,
+    ])
 
 
 @router.callback_query(F.data == "free:avira:claim")
 async def cb_free_avira_claim_legacy(callback: CallbackQuery, lang: str):
     """Old 🛒 কিনুন buttons from messages sent before the link flow
-    (30 Nov 18:58 card) now open the Avira link card instead of dying."""
+    (30 Nov 18:58 card) now open the Avira card instead of dying.
+    No claim is recorded, nothing is posted — same as before."""
     await cb_free_avira(callback, lang)
 
 
@@ -132,21 +154,28 @@ async def cb_free_avira_claim_legacy(callback: CallbackQuery, lang: str):
 async def cb_free_avira_claimed(
     callback: CallbackQuery, db_user, lang: str, session_factory,
 ):
-    """Avira claim (owner order 4 Dec 2026): the user finished the
-    Avira signup and taps "✅ Avira নিয়েছি". One claim per user,
-    FOREVER — a second tap shows "already claimed" and posts
-    nothing. Auto-approve: no admin DM, no approval queue. The
-    claim auto-posts to the Payment Proof group ONLY (best effort —
-    a failed post never breaks the claim or the confirmation)."""
+    """Avira claim (owner order 4 Dec 2026): the claim button IS the
+    gate — tapping it records the claim, auto-posts to the Payment
+    Proof group ONLY, and only then reveals the trial link. One
+    claim per user, FOREVER. A repeat tap records nothing and posts
+    nothing — it just shows the link again, so a user who lost the
+    link can retrieve it. Auto-approve: no admin DM, no approval
+    queue. The claim auto-post is best effort — a failed post never
+    breaks the claim, the confirmation, or the link reveal."""
     async with session_factory() as session:
         claim = await free_items_svc.record_claim(session, db_user)
+    link_text = t("free_item_avira_detail", lang)
     if claim is None:
         await answer_or_edit(
-            callback, t("free_avira_already_claimed", lang), back_home_keyboard(lang),
+            callback,
+            t("free_avira_already_claimed", lang) + "\n\n" + link_text,
+            _avira_link_keyboard(lang),
         )
         return
     await answer_or_edit(
-        callback, t("free_avira_claimed", lang), back_home_keyboard(lang),
+        callback,
+        t("free_avira_claimed", lang) + "\n\n" + link_text,
+        _avira_link_keyboard(lang),
     )
     name = db_user.first_name or db_user.username or "-"
     await group_posts_svc.post_free_item_claimed(

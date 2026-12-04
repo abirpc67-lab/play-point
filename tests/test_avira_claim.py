@@ -1,10 +1,14 @@
-"""Avira auto approve + auto post (owner order 4 Dec 2026).
+"""Avira auto approve + auto post (owner order 4 Dec 2026), link gated
+behind the claim (loophole fix, same day).
 
-Covers: the "✅ Avira নিয়েছি" button on the Avira card, the claim
-recorded once per user FOREVER, the auto-post to the Payment Proof
-group ONLY (never the Main group), the best-effort rule (a failed
-post never breaks the claim), no admin DM, and the legacy
-free:avira:claim button still opening the card without claiming.
+Covers: the Avira card shows NO trial link before claiming (only the
+"🎁 Claim Avira Free" button); the first tap records the claim, posts
+to the Payment Proof group ONLY (never the Main group) and reveals
+the link; a repeat tap shows the link again with no new claim row
+and no new post; the best-effort rule (a failed post never breaks
+the claim, the confirmation or the link reveal); no admin DM; and
+the legacy free:avira:claim button still opening the card without
+claiming or posting.
 """
 from __future__ import annotations
 
@@ -108,22 +112,24 @@ async def test_record_claim_once_then_none(session, session_factory):
 
 # ---------------------------------------------------------------- handler
 
-async def test_avira_card_has_claim_button(fake_state):
+async def test_avira_card_has_claim_button_no_link(fake_state):
+    """Loophole fix: the pre-claim card must NOT show the trial link
+    — only the claim button. Nobody gets the link without claiming."""
     from app.bot.handlers import free_items as free_h  # noqa: PLC0415
 
     cb = FakeCallback("free:avira", user_id=902)
     await free_h.cb_free_avira(cb, lang="en")
-    keyboard = cb.message.edited[0][1]
+    text, keyboard = cb.message.edited[0]
+    assert "claim" in text.lower()  # the gating note tells them to claim first
     buttons = [b for row in keyboard.inline_keyboard for b in row]
     claimed = [b for b in buttons if b.callback_data == "free:avira:claimed"]
     assert len(claimed) == 1
     assert "Avira" in claimed[0].text
     url_buttons = [b for b in buttons if b.url]
-    assert len(url_buttons) == 1  # the trial link, unchanged
-    assert url_buttons[0].url == "https://campaigns.avira.com/en/crm/trial/prime-trial-3m"
+    assert url_buttons == []  # no trial link before claiming
 
 
-async def test_claim_tap_records_posts_proof_only_no_admin_dm(
+async def test_claim_tap_records_posts_proof_only_reveals_link(
     session, session_factory, fake_state, monkeypatch,
 ):
     from app.bot.handlers import free_items as free_h  # noqa: PLC0415
@@ -140,9 +146,13 @@ async def test_claim_tap_records_posts_proof_only_no_admin_dm(
     await free_h.cb_free_avira_claimed(
         cb, db_user=user, lang="en", session_factory=session_factory,
     )
-    text = cb.message.edited[0][0]
+    text, keyboard = cb.message.edited[0]
     assert "Done!" in text
     assert "already claimed" not in text.lower()
+    assert "Accept and install" in text  # the link message detail is shown
+    url_buttons = [b for row in keyboard.inline_keyboard for b in row if b.url]
+    assert len(url_buttons) == 1  # the trial link, revealed by claiming
+    assert url_buttons[0].url == "https://campaigns.avira.com/en/crm/trial/prime-trial-3m"
     rows = (await session.execute(select(FreeItemClaim))).scalars().all()
     assert len(rows) == 1
     assert rows[0].user_id == user.id
@@ -155,9 +165,12 @@ async def test_claim_tap_records_posts_proof_only_no_admin_dm(
     assert "T••• (903••••••)" in post
 
 
-async def test_second_tap_blocked_no_post_no_second_row(
+async def test_second_tap_shows_link_no_post_no_second_row(
     session, session_factory, fake_state,
 ):
+    """Repeat tap: the user already claimed once — the link is shown
+    again (so a lost link can be retrieved), but no new claim row
+    and no new group post."""
     from app.bot.handlers import free_items as free_h  # noqa: PLC0415
 
     user, _ = await users_svc.get_or_create_user(session, 904, "twice", "Twice")
@@ -171,8 +184,12 @@ async def test_second_tap_blocked_no_post_no_second_row(
     await free_h.cb_free_avira_claimed(
         cb2, db_user=user, lang="en", session_factory=session_factory,
     )
-    text = cb2.message.edited[0][0]
+    text, keyboard = cb2.message.edited[0]
     assert "already claimed" in text.lower()
+    assert "Accept and install" in text  # the link is still delivered
+    url_buttons = [b for row in keyboard.inline_keyboard for b in row if b.url]
+    assert len(url_buttons) == 1
+    assert url_buttons[0].url == "https://campaigns.avira.com/en/crm/trial/prime-trial-3m"
     assert len(bot.sent_messages) == 1  # no second post
     rows = (await session.execute(select(FreeItemClaim))).scalars().all()
     assert len(rows) == 1
@@ -189,8 +206,11 @@ async def test_claim_post_failure_still_confirms_and_records(
     await free_h.cb_free_avira_claimed(
         cb, db_user=user, lang="en", session_factory=session_factory,
     )
-    text = cb.message.edited[0][0]
+    text, keyboard = cb.message.edited[0]
     assert "Done!" in text  # confirmation shown even though the post failed
+    assert "Accept and install" in text  # the link is still revealed
+    url_buttons = [b for row in keyboard.inline_keyboard for b in row if b.url]
+    assert len(url_buttons) == 1
     rows = (await session.execute(select(FreeItemClaim))).scalars().all()
     assert len(rows) == 1
     assert bot.sent_messages == []
@@ -204,7 +224,9 @@ async def test_legacy_claim_button_opens_card_without_claim(
     user, _ = await users_svc.get_or_create_user(session, 906, "legacy", "Legacy")
     cb = FakeCallback("free:avira:claim", user_id=906)
     await free_h.cb_free_avira_claim_legacy(cb, lang="en")
-    text = cb.message.edited[0][0]
+    text, keyboard = cb.message.edited[0]
     assert "Accept and install" in text
+    url_buttons = [b for row in keyboard.inline_keyboard for b in row if b.url]
+    assert url_buttons == []  # the gated card shows no link either
     rows = (await session.execute(select(FreeItemClaim))).scalars().all()
     assert rows == []
